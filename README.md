@@ -4,7 +4,7 @@ Proiect pentru disciplina **Programarea translatoarelor**, tema 5: *parsarea unu
 
 Aplicația citește un CV în format **PDF, DOCX, HTML sau TXT** și extrage, cu ajutorul expresiilor regulate (modulul `re` din Python), numele, datele de contact, data nașterii, adresa, experiența, studiile, limbile străine, competențele și certificările. Rezultatul se vede într-o interfață grafică (PySide6) și poate fi exportat ca JSON sau Markdown. Există și un mod pentru linia de comandă.
 
-Cerința proiectului este în [Proiect_PrT.md](Proiect_PrT.md).
+Cerința proiectului este în [specs/Proiect_PrT.md](specs/Proiect_PrT.md).
 
 ## Instalare
 
@@ -54,10 +54,15 @@ python main.py --cli CV.html --patterns           # adaugă numărul de potrivir
 
 ### Fișiere de exemplu
 
-Folderul [samples/](samples/) conține patru CV-uri fictive, câte unul pentru fiecare format:
+Folderul [samples/](samples/) conține patru CV-uri fictive, câte unul pentru fiecare format, și cinci șabloane de CV în PDF (`resume_01.pdf` … `resume_05.pdf`) cu aranjări diferite:
 
 | Fișier | Ce arată |
 |---|---|
+| `resume_01.pdf` | angajatorul scris înaintea funcției, fără formă juridică; diploma pe un rând de listă |
+| `resume_02.pdf` | intrări pe un singur rând (`1999-2002 Funcție, Angajator, Oraș`); o instituție pentru două diplome |
+| `resume_03.pdf` | două coloane: titluri cu litere spațiate (`Edu ca t io n`), perioade rupte pe două rânduri, o scrisoare pe pagina a doua |
+| `resume_04.pdf` | numele apare după primele secțiuni; ani necompletați (`20XX`) |
+| `resume_05.pdf` | numele și funcția pe același rând; marcatori `§`; certificări scrise pe mai multe rânduri |
 | `cv_andrei_popescu.txt` | CV în română; e-mail ascuns cu `[at]`/`[dot]`, titlul deasupra perioadei, telefonul unei firme în descrierea postului |
 | `cv_john_smith.html` | CV în engleză; adrese în `<style>`, `<script>` și comentarii care trebuie ignorate, linkuri aflate doar în `href` |
 | `cv_europass_maria_ionescu.docx` | format Europass, cu tot conținutul în tabele „etichetă – valoare” |
@@ -70,23 +75,24 @@ Toate sunt în [cvparser/patterns.py](cvparser/patterns.py), scrise cu `re.VERBO
 | # | Expresie | Ce extrage | Cazuri-limită tratate |
 |---|---|---|---|
 | 1 | `EMAIL` | adrese de e-mail | `nume+tag@`, subdomenii, forma ascunsă `nume [at] domeniu [dot] ro`; punctul de la sfârșit de propoziție nu intră în adresă |
-| 2 | `PHONE` | telefoane | `+40`, `0040`, `(0230) 520 081`, `0745.123.456`, `+373`, `+44 (0) 7700…`; nu confundă intervalele de ani, datele sau codurile poștale cu un telefon |
+| 2 | `PHONE` | telefoane | `+40`, `0040`, `(0230) 520 081`, `0745.123.456`, `+373`, `+44 (0) 7700…`, format nord-american `(212) 256-1414`; nu confundă intervalele de ani, datele sau codurile poștale cu un telefon |
 | 3 | `URL` + `PROFILE` | linkuri și tipul lor | cu sau fără `https://` și `www.`; fără punctuația de la final; domeniul unui e-mail nu este link; `ASP.NET` și `Node.js` nu sunt domenii |
-| 4 | `DATE_RANGE` | perioade | `2019-2023`, `03/2020 – prezent`, `Ian. 2021 - Mar 2022`, `Sept 2018 to Present`, cratimă / en dash / em dash, luni în română și engleză |
+| 4 | `DATE_RANGE` | perioade | `2019-2023`, `03/2020 – prezent`, `Ian. 2021 - Mar 2022`, `Sept 2018 to Present`, cratimă / en dash / em dash, luni în română și engleză, ani necompletați în șabloane (`20XX`) |
 | 5 | `SINGLE_DATE` | o singură dată | folosită doar dacă secțiunea nu are intervale; un an din mijlocul unei propoziții nu începe o intrare nouă |
-| 6 | `SECTION` | titlurile secțiunilor | română și engleză, cu sau fără diacritice, `ț` cu virgulă sau cu sedilă, majuscule, numerotare, `:` la final; se potrivește doar dacă titlul ocupă tot rândul |
+| 6 | `SECTION` | titlurile secțiunilor | română și engleză, cu sau fără diacritice, `ț` cu virgulă sau cu sedilă, majuscule, numerotare, `:` la final; se potrivește doar dacă titlul ocupă tot rândul; varianta `SECTION_SPACED` recunoaște titlurile cu litere spațiate din unele PDF-uri (`Edu ca t io n`) |
 | 7 | `NAME_LABEL` | numele, cu etichetă | `Nume / Prenume: POPESCU Ion`, `Name: …`, celule de tabel Europass |
-| 8 | `NAME_LINE` | numele, fără etichetă | 2-4 cuvinte cu majusculă; `Popescu-Munteanu`, `O'Brien`, `John A. Smith`; sare peste „Curriculum Vitae” și titluri de post; preferă rândul care seamănă cu adresa de e-mail |
+| 8 | `NAME_LINE` | numele, fără etichetă | 2-4 cuvinte cu majusculă; `Popescu-Munteanu`, `O'Brien`, `John A. Smith`; sare peste „Curriculum Vitae” și titluri de post; preferă rândul care seamănă cu adresa de e-mail, chiar dacă apare mai jos în document |
 | 9 | `BIRTH_DATE` | data nașterii | `15.03.1999`, `1999-03-15`, `15 martie 1999`, `March 4, 1992`; datele imposibile (31.02) sunt respinse |
 | 10 | `ADDRESS` | adresa | cu etichetă (`Adresa:`, `Address:`) sau rând care începe cu `Str.`, `Bd.`, `Aleea` |
-| 11 | `DEGREE` | nivelul diplomei | Licență, Master, Doctorat, `BSc`, `M.Sc.`, `PhD`, Bacalaureat; nu se potrivește în „Webmaster” sau „mastering” |
+| 11 | `DEGREE` | nivelul diplomei | Licență, Master, Doctorat, `BSc`, `M.Sc.`, `PhD`, Bacalaureat; `BA`, `BS`, `BFA` doar cu majuscule; nu se potrivește în „Webmaster”, „mastering” sau în codul de stat din „Boston, MA” |
 | 12 | `INSTITUTION` | instituția | „Universitatea … din …”, „Technical University of Munich”, acronime (USV, UTM, UPB); se oprește la virgulă, paranteză, an sau „ - ” |
 | 13 | `COMPANY` | forma juridică | `SRL`, `S.R.L.`, `SA`, `Ltd.`, `GmbH`, `Inc.`: arată care parte a rândului este angajatorul și care este funcția |
-| 14 | `EUROPASS_FIELD` | rânduri Europass | „Funcția sau postul ocupat”, „Numele și adresa angajatorului”, „Calificarea / diploma obținută” |
-| 15 | `LANGUAGE` | limbi și nivel | `Engleză - C1`, `English (B2)`, `B2/C1`, `nativ`, „Limba maternă: Română”; „German” nu se potrivește în „Germany” |
-| 16 | `SKILL_SPLIT` | lista de competențe | separă după `, ; | •` fără a rupe `C++`, `C#`, `.NET`, `Node.js`; virgula din paranteze nu separă: `Python (Django, Flask)` |
-| 17 | `TECH` | tehnologii cunoscute | folosită când CV-ul nu are secțiune de competențe; `Java` nu se potrivește în `JavaScript`, nici `C` în `C++` |
-| 18 | `HTML_*` | curățarea HTML-ului | elimină `<script>`/`<style>` (cu referință inversă `\1` la tagul de închidere) și comentariile, păstrează adresele din `href` |
+| 14 | `JOB_TITLE` | funcția | cuvinte ca Developer, Analist, Manager, Associate: când angajatorul este scris primul și nu are formă juridică, arată care parte este postul |
+| 15 | `EUROPASS_FIELD` | rânduri Europass | „Funcția sau postul ocupat”, „Numele și adresa angajatorului”, „Calificarea / diploma obținută” |
+| 16 | `LANGUAGE` | limbi și nivel | `Engleză - C1`, `English (B2)`, `B2/C1`, `nativ`, „Limba maternă: Română”; „German” nu se potrivește în „Germany” |
+| 17 | `SKILL_SPLIT` | lista de competențe | separă după `, ; | •` fără a rupe `C++`, `C#`, `.NET`, `Node.js`; virgula din paranteze nu separă: `Python (Django, Flask)`; un rând de proză încheie lista |
+| 18 | `TECH` | tehnologii cunoscute | folosită când CV-ul nu are secțiune de competențe; `Java` nu se potrivește în `JavaScript`, nici `C` în `C++` |
+| 19 | `HTML_*` | curățarea HTML-ului | elimină `<script>`/`<style>` (cu referință inversă `\1` la tagul de închidere) și comentariile, păstrează adresele din `href` |
 
 ### Cum decurge analiza
 
@@ -127,3 +133,5 @@ tests/                  teste pytest
 - Formatul vechi `.doc` nu este suportat; documentul trebuie salvat ca `.docx` sau `.pdf`.
 - Titlurile de secțiuni, lunile și limbile sunt recunoscute în română și engleză.
 - Funcția și angajatorul sunt deduse din poziția lor față de perioadă; la formate neobișnuite pot fi inversate.
+- Când numele și funcția sunt pe același rând („JORDAN LEE OPERATIONS ANALYST”) și nu există altă sursă, se iau primele două cuvinte ca nume.
+- Dacă PDF-ul amestecă ordinea coloanelor, unele rânduri pot ajunge în altă secțiune (de exemplu numele unei firme la competențe).

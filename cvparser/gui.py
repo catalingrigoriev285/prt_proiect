@@ -743,7 +743,7 @@ class MainWindow(QMainWindow):
         row.setContentsMargins(24, 0, 20, 0)
         self.status = QLabel("Gata")
         row.addWidget(self.status, 1)
-        row.addWidget(QLabel(f"{len(PATTERNS)} expresii regulate  ·  Python re  ·  PySide6"))
+        row.addWidget(QLabel(f"{len(PATTERNS)} expresii regulate"))
         return bar
 
     # -- temă ----------------------------------------------------------------- #

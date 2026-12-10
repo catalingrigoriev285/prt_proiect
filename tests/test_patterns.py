@@ -452,7 +452,7 @@ def test_degree_ignores_state_codes(text):
 
 def test_skills_separated_by_spaces_and_trailing_prose():
     text = (
-        "Ana Pop\n\nSkills\n\nFigma HTML CSS Blender\n§ Project management\nBranding\n\n"
+        "Ana Pop\n\nSkills\n\nLr Ps Figma HTML CSS Blender\n§ Project management\nBranding\n\n"
         "Dear Job Seeker,\n\nOur resume template is perfect for highlighting your relevant qualifications.\n· Free Resume Builder\n"
     )
     assert parse_text(text).data.skills == ["Lr", "Ps", "Figma", "HTML", "CSS", "Blender", "Project management", "Branding"]
