@@ -1,0 +1,129 @@
+# CV Parser
+
+Proiect pentru disciplina **Programarea translatoarelor**, tema 5: *parsarea unui CV (pdf, word sau html) pentru a extrage automat informații despre autor*.
+
+Aplicația citește un CV în format **PDF, DOCX, HTML sau TXT** și extrage, cu ajutorul expresiilor regulate (modulul `re` din Python), numele, datele de contact, data nașterii, adresa, experiența, studiile, limbile străine, competențele și certificările. Rezultatul se vede într-o interfață grafică (PySide6) și poate fi exportat ca JSON sau Markdown. Există și un mod pentru linia de comandă.
+
+Cerința proiectului este în [Proiect_PrT.md](Proiect_PrT.md).
+
+## Instalare
+
+Este nevoie de Python 3.10 sau mai nou.
+
+```powershell
+# în folderul proiectului
+py -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+Pe Linux/macOS: `python3 -m venv .venv`, apoi `source .venv/bin/activate`.
+
+| Bibliotecă | La ce este folosită |
+|---|---|
+| `PySide6` | interfața grafică |
+| `pypdf` | transformă PDF-ul în text |
+| `python-docx` | transformă documentul Word în text |
+
+Extragerea informațiilor folosește doar modulul standard `re`. HTML-ul este curățat tot cu expresii regulate, fără o bibliotecă de parsare.
+
+## Utilizare
+
+### Interfața grafică
+
+```powershell
+python main.py                                  # pornește aplicația
+python main.py samples\cv_andrei_popescu.txt    # pornește cu un CV deja deschis
+```
+
+1. Apasă **Deschide CV** (sau `Ctrl+O`) ori trage fișierul peste fereastră. Analiza pornește imediat.
+2. **Rezultate** arată datele extrase pe carduri: profil și contact, experiență, educație, limbi străine, competențe, certificări. În dreapta este textul citit din fișier, cu fiecare potrivire colorată după tipul ei; legenda de deasupra arată câte potriviri are fiecare tip.
+3. **Expresii regulate** listează toate expresiile cu numărul de potriviri din CV-ul curent. La selectarea unui rând se văd expresia completă (cu comentarii) și doar potrivirile ei în text.
+4. **JSON** arată rezultatul structurat, cu buton de copiere.
+5. **Exportă JSON** și **Exportă Markdown** salvează rezultatul într-un fișier.
+6. Butonul din colțul stânga-jos comută între tema luminoasă și cea întunecată.
+
+### Linia de comandă
+
+```powershell
+python main.py --cli CV.pdf                       # rezumat text
+python main.py --cli CV.pdf --json                # JSON
+python main.py --cli CV.docx --markdown -o cv.md  # Markdown, scris în fișier
+python main.py --cli CV.html --patterns           # adaugă numărul de potriviri pe expresie
+```
+
+### Fișiere de exemplu
+
+Folderul [samples/](samples/) conține patru CV-uri fictive, câte unul pentru fiecare format:
+
+| Fișier | Ce arată |
+|---|---|
+| `cv_andrei_popescu.txt` | CV în română; e-mail ascuns cu `[at]`/`[dot]`, titlul deasupra perioadei, telefonul unei firme în descrierea postului |
+| `cv_john_smith.html` | CV în engleză; adrese în `<style>`, `<script>` și comentarii care trebuie ignorate, linkuri aflate doar în `href` |
+| `cv_europass_maria_ionescu.docx` | format Europass, cu tot conținutul în tabele „etichetă – valoare” |
+| `cv_elena_rusu.pdf` | PDF fără secțiune de competențe (se folosește dicționarul de tehnologii), telefon din Republica Moldova |
+
+## Expresiile regulate
+
+Toate sunt în [cvparser/patterns.py](cvparser/patterns.py), scrise cu `re.VERBOSE`, comentate rând cu rând și cu grupuri denumite.
+
+| # | Expresie | Ce extrage | Cazuri-limită tratate |
+|---|---|---|---|
+| 1 | `EMAIL` | adrese de e-mail | `nume+tag@`, subdomenii, forma ascunsă `nume [at] domeniu [dot] ro`; punctul de la sfârșit de propoziție nu intră în adresă |
+| 2 | `PHONE` | telefoane | `+40`, `0040`, `(0230) 520 081`, `0745.123.456`, `+373`, `+44 (0) 7700…`; nu confundă intervalele de ani, datele sau codurile poștale cu un telefon |
+| 3 | `URL` + `PROFILE` | linkuri și tipul lor | cu sau fără `https://` și `www.`; fără punctuația de la final; domeniul unui e-mail nu este link; `ASP.NET` și `Node.js` nu sunt domenii |
+| 4 | `DATE_RANGE` | perioade | `2019-2023`, `03/2020 – prezent`, `Ian. 2021 - Mar 2022`, `Sept 2018 to Present`, cratimă / en dash / em dash, luni în română și engleză |
+| 5 | `SINGLE_DATE` | o singură dată | folosită doar dacă secțiunea nu are intervale; un an din mijlocul unei propoziții nu începe o intrare nouă |
+| 6 | `SECTION` | titlurile secțiunilor | română și engleză, cu sau fără diacritice, `ț` cu virgulă sau cu sedilă, majuscule, numerotare, `:` la final; se potrivește doar dacă titlul ocupă tot rândul |
+| 7 | `NAME_LABEL` | numele, cu etichetă | `Nume / Prenume: POPESCU Ion`, `Name: …`, celule de tabel Europass |
+| 8 | `NAME_LINE` | numele, fără etichetă | 2-4 cuvinte cu majusculă; `Popescu-Munteanu`, `O'Brien`, `John A. Smith`; sare peste „Curriculum Vitae” și titluri de post; preferă rândul care seamănă cu adresa de e-mail |
+| 9 | `BIRTH_DATE` | data nașterii | `15.03.1999`, `1999-03-15`, `15 martie 1999`, `March 4, 1992`; datele imposibile (31.02) sunt respinse |
+| 10 | `ADDRESS` | adresa | cu etichetă (`Adresa:`, `Address:`) sau rând care începe cu `Str.`, `Bd.`, `Aleea` |
+| 11 | `DEGREE` | nivelul diplomei | Licență, Master, Doctorat, `BSc`, `M.Sc.`, `PhD`, Bacalaureat; nu se potrivește în „Webmaster” sau „mastering” |
+| 12 | `INSTITUTION` | instituția | „Universitatea … din …”, „Technical University of Munich”, acronime (USV, UTM, UPB); se oprește la virgulă, paranteză, an sau „ - ” |
+| 13 | `COMPANY` | forma juridică | `SRL`, `S.R.L.`, `SA`, `Ltd.`, `GmbH`, `Inc.`: arată care parte a rândului este angajatorul și care este funcția |
+| 14 | `EUROPASS_FIELD` | rânduri Europass | „Funcția sau postul ocupat”, „Numele și adresa angajatorului”, „Calificarea / diploma obținută” |
+| 15 | `LANGUAGE` | limbi și nivel | `Engleză - C1`, `English (B2)`, `B2/C1`, `nativ`, „Limba maternă: Română”; „German” nu se potrivește în „Germany” |
+| 16 | `SKILL_SPLIT` | lista de competențe | separă după `, ; | •` fără a rupe `C++`, `C#`, `.NET`, `Node.js`; virgula din paranteze nu separă: `Python (Django, Flask)` |
+| 17 | `TECH` | tehnologii cunoscute | folosită când CV-ul nu are secțiune de competențe; `Java` nu se potrivește în `JavaScript`, nici `C` în `C++` |
+| 18 | `HTML_*` | curățarea HTML-ului | elimină `<script>`/`<style>` (cu referință inversă `\1` la tagul de închidere) și comentariile, păstrează adresele din `href` |
+
+### Cum decurge analiza
+
+1. **Citire** ([readers.py](cvparser/readers.py)): fișierul devine text simplu. Tabelele din Word sunt citite în ordinea din document, cu celulele separate prin tab.
+2. **Normalizare**: `ş/ţ` cu sedilă devin `ș/ț`, spațiile speciale devin spații obișnuite, rândurile goale repetate dispar.
+3. **Secțiuni**: expresia `SECTION` împarte textul; ce se află înaintea primului titlu este antetul.
+4. **Extragere** ([extractor.py](cvparser/extractor.py)): contactele se caută în tot textul, numele în antet, iar studiile, experiența, limbile și competențele în secțiunile lor. Fiecare perioadă găsită într-o secțiune începe o intrare nouă; funcția și angajatorul se iau din rândurile de lângă ea.
+5. **Rezultat**: un obiect `CVData` și lista potrivirilor (expresie, poziție), folosită la evidențierea din interfață.
+
+## Teste
+
+```powershell
+pip install pytest
+python -m pytest tests
+```
+
+Testele din [tests/test_patterns.py](tests/test_patterns.py) verifică fiecare expresie pe cazurile-limită din tabel, atât potriviri corecte, cât și texte care nu trebuie să se potrivească, plus cele patru fișiere de exemplu.
+
+## Structura proiectului
+
+```
+main.py                 punctul de intrare (interfață grafică sau --cli)
+cvparser/
+  patterns.py           expresiile regulate
+  readers.py            PDF / DOCX / HTML / TXT -> text
+  extractor.py          text -> date structurate
+  export.py             JSON, Markdown, text pentru terminal
+  gui.py                fereastra PySide6
+  theme.py              culori, foaie de stil, pictograme
+samples/                CV-uri de exemplu
+tests/                  teste pytest
+```
+
+## Limitări
+
+- PDF-urile scanate (imagini) nu conțin text; aplicația afișează un mesaj și cere OCR în prealabil.
+- În PDF-urile cu mai multe coloane, ordinea textului extras poate fi amestecată, iar secțiunile pot fi atribuite greșit.
+- Formatul vechi `.doc` nu este suportat; documentul trebuie salvat ca `.docx` sau `.pdf`.
+- Titlurile de secțiuni, lunile și limbile sunt recunoscute în română și engleză.
+- Funcția și angajatorul sunt deduse din poziția lor față de perioadă; la formate neobișnuite pot fi inversate.

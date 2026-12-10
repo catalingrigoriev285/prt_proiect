@@ -1,0 +1,68 @@
+CURRICULUM VITAE
+
+Andrei Popescu-Munteanu
+Programator Backend
+
+Telefon: +40 745 123 456
+E-mail: andrei.popescu+cv [at] example [dot] com
+LinkedIn: linkedin.com/in/andrei-popescu-munteanu
+GitHub: https://github.com/apopescu.
+Data nașterii: 15 martie 1999
+Adresa: Str. Universității nr. 13, bl. A2, ap. 7, Suceava, 720229
+
+PROFIL PROFESIONAL
+Programator cu 4 ani de experiență în aplicații web și servicii REST. Am lucrat
+cu ASP.NET și Laravel, iar în 2022 am condus migrarea unei platforme la Docker.
+
+EXPERIENȚĂ PROFESIONALĂ
+
+Programator Backend
+Soft Expert S.R.L., Suceava
+03/2022 – prezent
+- Dezvoltarea unui API REST în Laravel pentru 40.000 de utilizatori
+- Optimizarea interogărilor MySQL (timp de răspuns redus cu 60%)
+- Contact clienți: 0230 520 081
+
+Programator Junior
+Digital Nord SA, Iași
+Iul. 2020 - Feb. 2022
+- Aplicații interne în C# și .NET
+- Teste automate cu xUnit
+
+Stagiar
+ASSIST Software SRL
+iunie 2019 - septembrie 2019
+- Prototip de aplicație mobilă în Flutter
+
+EDUCAȚIE
+
+Master în Știința și Ingineria Calculatoarelor
+Universitatea „Ștefan cel Mare” din Suceava, Facultatea de Inginerie Electrică și Știința Calculatoarelor
+2021 - 2023
+
+Licență în Calculatoare
+Universitatea „Ștefan cel Mare” din Suceava
+2017 – 2021
+
+Bacalaureat, profil matematică-informatică
+Colegiul Național „Petru Rareș” Suceava
+2013-2017
+
+COMPETENȚE TEHNICE
+Limbaje de programare: Python (Django, Flask), C++, C#, PHP, JavaScript
+Framework-uri: Laravel, .NET, Node.js, React
+Baze de date: MySQL; PostgreSQL; Redis
+Unelte: Git | Docker | Linux | Ansible
+
+LIMBI STRĂINE
+Română - nativ
+Engleză - C1
+Franceză (B1)
+Germană: nivel începător
+
+CERTIFICĂRI
+- AWS Certified Cloud Practitioner (2023)
+- Cisco CCNA: Introduction to Networks (2020)
+
+HOBBY-URI
+Alergare montană, șah, fotografie. În 2019 - 2020 am fost voluntar la un club de robotică.
