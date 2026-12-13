@@ -70,7 +70,7 @@ Folderul [samples/](samples/) conține patru CV-uri fictive, câte unul pentru f
 
 ## Expresiile regulate
 
-Toate sunt în [cvparser/patterns.py](cvparser/patterns.py), scrise cu `re.VERBOSE`, comentate rând cu rând și cu grupuri denumite.
+Toate sunt în [cvparser/patterns.py](cvparser/patterns.py). Fiecare expresie este construită din bucăți mici, cu un comentariu la fiecare bucată; listele lungi de cuvinte (luni, limbi, tehnologii, titluri de secțiuni) sunt liste Python obișnuite, unite cu `|`.
 
 | # | Expresie | Ce extrage | Cazuri-limită tratate |
 |---|---|---|---|
