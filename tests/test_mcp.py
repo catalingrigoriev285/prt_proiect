@@ -92,6 +92,21 @@ def test_search_ignores_case_and_diacritics():
     assert S.search_cv_text("   ").startswith("Error")
 
 
+def test_timeline_tool():
+    assert S.get_cv_timeline() == S.NO_CV
+    S.load_cv(CV)
+    out = json.loads(S.get_cv_timeline())
+    assert out["total_work_experience_months"] > 0
+    assert {"type": "job", "title": "Stagiar"}.items() <= next(e for e in out["entries"] if e["title"] == "Stagiar").items()
+    assert next(e for e in out["entries"] if e["title"] == "Stagiar")["duration"] == "4 luni"
+
+
+def test_router_can_pick_the_timeline():
+    llm = FakeLLM("Nu știu.", '{"tool": "get_cv_timeline", "section": "experience", "query": ""}', "Peste 6 ani.")
+    _, answer, _, tools = chat(llm, "Câți ani de experiență are?")
+    assert tools == ["get_cv_timeline()"] and answer == "Peste 6 ani."
+
+
 def test_full_text_is_truncated(monkeypatch):
     S.load_cv(CV)
     assert "Andrei" in S.get_cv_text()
@@ -145,7 +160,9 @@ def test_server_lists_tools_over_mcp():
         async with Client(S.mcp) as client:
             return [t.name for t in (await client.list_tools()).tools]
 
-    assert asyncio.run(run()) == ["load_cv", "get_cv_overview", "get_cv_section", "search_cv_text", "get_cv_text"]
+    assert asyncio.run(run()) == [
+        "load_cv", "get_cv_overview", "get_cv_section", "search_cv_text", "get_cv_timeline", "get_cv_text",
+    ]
 
 
 def test_model_tool_call_goes_through_mcp():
@@ -156,7 +173,7 @@ def test_model_tool_call_goes_through_mcp():
     assert tools == ["get_cv_section(languages)"]
     # modelul primește uneltele serverului, fără load_cv, iar rezultatul uneltei ajunge înapoi la el
     assert [t["function"]["name"] for t in llm.requests[0]["tools"]] == [
-        "get_cv_overview", "get_cv_section", "search_cv_text", "get_cv_text",
+        "get_cv_overview", "get_cv_section", "search_cv_text", "get_cv_timeline", "get_cv_text",
     ]
     tool_message = llm.requests[1]["messages"][-1]
     assert tool_message["role"] == "tool" and '"Engleză"' in tool_message["content"]

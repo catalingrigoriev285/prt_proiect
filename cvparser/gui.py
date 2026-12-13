@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 import sys
 from pathlib import Path
 
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import regex_ast as R
 from . import theme as T
 from .chat_page import ChatPage
 from .export import LINK_LABELS, to_json, to_markdown
@@ -43,9 +45,18 @@ from .extractor import Result, Span, parse_file
 from .images import IMAGE_FORMATS, pillow_installed
 from .patterns import PATTERNS
 from .readers import FILE_FILTER, ReaderError
-from .settings_page import SettingsPage, save, saved_scale, saved_theme
+from .railroad import RailroadView
+from .settings_page import Segmented, SettingsPage, save, saved_scale, saved_theme
+from .timeline_page import TimelinePage
 
 APP_NAME = "CV Parser"
+
+REGEX_FLAGS = (
+    (re.IGNORECASE, "IGNORECASE (majusculele nu contează)"),
+    (re.MULTILINE, "MULTILINE (^ și $ la fiecare rând)"),
+    (re.DOTALL, "DOTALL („.” include rândul nou)"),
+)
+DIAGRAM_HINT = "Mouse-ul peste un nod: explicația lui. Clic pe un grup cu nume: doar bucata lui în text."
 
 
 # --------------------------------------------------------------------------- #
@@ -501,9 +512,6 @@ class RegexPage(QWidget):
         splitter.setChildrenCollapsible(False)
         layout.addWidget(splitter)
 
-        left = QSplitter(Qt.Orientation.Vertical)
-        left.setHandleWidth(14)
-        left.setChildrenCollapsible(False)
         table_card = Card("Expresii regulate", len(PATTERNS))
         self.table = QTableWidget(len(PATTERNS), len(self.COLUMNS))
         self.table.setHorizontalHeaderLabels([c.upper() for c in self.COLUMNS])
@@ -529,27 +537,68 @@ class RegexPage(QWidget):
             self.table.setItem(row, 3, count)
         self.table.itemSelectionChanged.connect(self._selected)
         table_card.body.addWidget(self.table, 1)
-        left.addWidget(table_card)
+        splitter.addWidget(table_card)
 
+        # Dreapta: expresia selectată (diagramă sau sursă) deasupra potrivirilor din text.
+        right = QSplitter(Qt.Orientation.Vertical)
+        right.setHandleWidth(14)
+        right.setChildrenCollapsible(False)
         source_card = Card("Expresia selectată")
+        self.mode = Segmented([("diagram", "Diagramă"), ("source", "Sursă")])
+        self.mode.layout().takeAt(self.mode.layout().count() - 1)  # fără spațiul de la final
+        self.mode.chosen.connect(self._set_mode)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(6)
+        toolbar.addWidget(self.mode)
+        toolbar.addStretch(1)
+        self.tool_buttons: dict[str, QPushButton] = {}
+        for key, tip in (("zoomout", "Micșorează (Ctrl + rotița)"), ("zoomin", "Mărește (Ctrl + rotița)"),
+                         ("fit", "Încape în spațiul disponibil"), ("svg", "Salvează diagrama ca SVG")):
+            button = QPushButton("SVG" if key == "svg" else "")
+            button.setObjectName("Secondary")
+            button.setToolTip(tip)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            toolbar.addWidget(button)
+            self.tool_buttons[key] = button
+        source_card.body.addLayout(toolbar)
         self.description = label("", "Hint", wrap=True)
         source_card.body.addWidget(self.description)
+        self.views = QStackedWidget()
+        self.diagram_scroll = QScrollArea()
+        self.diagram_scroll.setObjectName("DiagramScroll")
+        self.diagram_scroll.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.diagram = RailroadView()
+        self.diagram_scroll.setWidget(self.diagram)
+        self.diagram_scroll.viewport().setAutoFillBackground(False)  # fundalul cardului, nu gri
+        self.diagram.setAutoFillBackground(False)
+        self.views.addWidget(self.diagram_scroll)
         self.source = QPlainTextEdit()
         self.source.setReadOnly(True)
         self.source.setFont(mono_font(9))
-        self.source.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        source_card.body.addWidget(self.source, 1)
-        left.addWidget(source_card)
-        left.setSizes([420, 300])
-        splitter.addWidget(left)
+        self.source.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.views.addWidget(self.source)
+        source_card.body.addWidget(self.views, 1)
+        self.node_info = label("", "Hint", wrap=True)
+        self.node_info.setTextFormat(Qt.TextFormat.RichText)
+        source_card.body.addWidget(self.node_info)
+        self.tool_buttons["zoomout"].clicked.connect(self.diagram.zoom_out)
+        self.tool_buttons["zoomin"].clicked.connect(self.diagram.zoom_in)
+        self.tool_buttons["fit"].clicked.connect(self._fit_diagram)
+        self.tool_buttons["svg"].clicked.connect(self._export_svg)
+        self.diagram.hovered.connect(self._node_hovered)
+        self.diagram.clicked.connect(self._node_clicked)
+        right.addWidget(source_card)
 
         text_card = Card("Potriviri în text")
         self.hint = label("Deschide un CV pentru a vedea potrivirile.", "Hint", wrap=True)
         text_card.body.addWidget(self.hint)
         self.text = TextView()
         text_card.body.addWidget(self.text, 1)
-        splitter.addWidget(text_card)
-        splitter.setSizes([560, 600])
+        right.addWidget(text_card)
+        right.setSizes([480, 300])
+        splitter.addWidget(right)
+        splitter.setSizes([480, 720])
+        self.mode.select("diagram")
         self.table.selectRow(0)
 
     def show_result(self, result: Result | None, theme: str) -> None:
@@ -565,6 +614,13 @@ class RegexPage(QWidget):
     def apply_theme(self, theme: str) -> None:
         self.table.verticalHeader().setDefaultSectionSize(T.px(36))
         self.theme = theme
+        color = T.THEMES[theme]["text"]
+        for key, button in self.tool_buttons.items():
+            if key != "svg":
+                button.setIcon(T.icon(key, color, size=16))
+                button.setIconSize(T.icon_size(16))
+        self.diagram.set_theme(theme)
+        self.diagram.set_zoom(self.diagram.zoom)  # mărimea interfeței s-ar putea să se fi schimbat
         self._paint_rows()
         self._selected()
 
@@ -583,13 +639,26 @@ class RegexPage(QWidget):
             font.setBold(found)
             self.table.item(row, 3).setFont(font)
 
-    def _selected(self) -> None:
+    def _info(self):
         row = self.table.currentRow()
-        if row < 0:
+        return PATTERNS[row] if row >= 0 else None
+
+    def _selected(self) -> None:
+        info = self._info()
+        if info is None:
             return
-        info = PATTERNS[row]
-        self.description.setText(info.description)
+        flags = [text for flag, text in REGEX_FLAGS if info.regex.flags & flag]
+        self.description.setText(info.description + (f"  Steaguri: {', '.join(flags)}." if flags else ""))
         self.source.setPlainText(info.source)
+        self.diagram.set_regex(info.source, info.field)
+        viewport = self.diagram_scroll.viewport()
+        if viewport.width() > 100:  # o expresie nouă pornește micșorată cât să se vadă mare parte din ea
+            self.diagram.fit(viewport.width() - 4, viewport.height() - 4)
+            self.diagram.set_zoom(max(self.diagram.zoom, 0.6))
+        self.node_info.setText(DIAGRAM_HINT)
+        self._show_matches(info)
+
+    def _show_matches(self, info) -> None:
         if not self.result:
             self.hint.setText("Deschide un CV pentru a vedea potrivirile.")
             self.text.setExtraSelections([])
@@ -604,6 +673,65 @@ class RegexPage(QWidget):
             self.hint.setText(f"{len(spans)} potriviri pentru „{info.title}”, evidențiate mai jos.")
         else:
             self.hint.setText(f"Nicio potrivire pentru „{info.title}” în acest CV.")
+        self.text.highlight(spans, self.theme, scroll_to_first=True)
+
+    # -- diagrama ------------------------------------------------------------- #
+    def _set_mode(self, mode: str) -> None:
+        self.mode.select(mode)
+        diagram = mode == "diagram"
+        self.views.setCurrentIndex(0 if diagram else 1)
+        for button in self.tool_buttons.values():
+            button.setEnabled(diagram)
+        self.node_info.setVisible(diagram)
+
+    def _fit_diagram(self) -> None:
+        viewport = self.diagram_scroll.viewport()
+        self.diagram.fit(viewport.width() - 4, viewport.height() - 4)
+
+    def _export_svg(self) -> None:
+        info = self._info()
+        if info is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Salvează diagrama", f"regex_{info.key}.svg", "SVG (*.svg)")
+        if path:
+            self.diagram.export_svg(path, f"Expresia „{info.title}”")
+
+    def _node_hovered(self, node) -> None:
+        info = self._info()
+        if node is None or info is None:
+            self.node_info.setText(DIAGRAM_HINT)
+            return
+        snippet = info.source[node.start:node.end]
+        if len(snippet) > 140:
+            snippet = snippet[:139] + "…"
+        self.node_info.setText(
+            f"{html.escape(R.describe(node))}<br><span style='font-family:monospace'>{html.escape(snippet)}</span>"
+        )
+
+    def _node_clicked(self, node) -> None:
+        """Clic pe un grup: în text se evidențiază doar partea găsită de grup; clic în altă parte: tot."""
+        info = self._info()
+        if info is None or not self.result:
+            return
+        if not (isinstance(node, R.Group) and node.kind in ("capture", "named")):
+            self._show_matches(info)
+            return
+        number = self.diagram.diagram.numbers[id(node)]
+        recorded = self.result.matches(info.key)
+        spans = []
+        for m in info.regex.finditer(self.result.text):
+            if m.start(number) < 0 or m.start(number) == m.end(number):
+                continue
+            if any(s.start < m.end() and m.start() < s.end for s in recorded):  # doar potrivirile folosite
+                spans.append(Span(info.key, info.field, m.start(number), m.end(number)))
+        name = f"«{node.name}»" if node.name else f"#{number}"
+        if spans:
+            self.hint.setText(
+                f"Grupul {name}: {len(spans)} {'bucată' if len(spans) == 1 else 'bucăți'} de text, evidențiate mai jos. "
+                "Clic în afara grupului pentru toate potrivirile."
+            )
+        else:
+            self.hint.setText(f"Grupul {name} nu a prins text în potrivirile acestui CV.")
         self.text.highlight(spans, self.theme, scroll_to_first=True)
 
 
@@ -666,6 +794,7 @@ class MainWindow(QMainWindow):
     VIEWS = (
         ("results", "Rezultate", "user"),
         ("regex", "Expresii regulate", "regex"),
+        ("timeline", "Cronologie", "timeline"),
         ("json", "JSON", "braces"),
         ("chat", "Chat", "chat"),
     )
@@ -700,11 +829,13 @@ class MainWindow(QMainWindow):
         self.results_page = ResultsPage()
         self.regex_page = RegexPage()
         self.json_page = JsonPage()
+        self.timeline_page = TimelinePage()
         self.chat_page = ChatPage()
         self.settings_page = SettingsPage()
         self.settings_page.scale_changed.connect(self.set_scale)
         self.settings_page.theme_changed.connect(self.set_theme)
-        pages = (self.empty_page, self.results_page, self.regex_page, self.json_page, self.chat_page, self.settings_page)
+        pages = (self.empty_page, self.results_page, self.regex_page, self.timeline_page, self.json_page,
+                 self.chat_page, self.settings_page)
         for page in pages:
             self.stack.addWidget(page)
         right.addWidget(self.stack, 1)
@@ -834,6 +965,7 @@ class MainWindow(QMainWindow):
         self.json_page.apply_theme(self.theme)
         self.chat_page.apply_theme(self.theme)
         self.regex_page.apply_theme(self.theme)
+        self.timeline_page.apply_theme(self.theme)
         if self.result:
             self.results_page.show_result(self.result, self.theme)
 
@@ -894,6 +1026,8 @@ class MainWindow(QMainWindow):
         elif key == "chat":
             self.stack.setCurrentWidget(self.chat_page)
             self.chat_page.focus_input()
+        elif key == "timeline":
+            self.stack.setCurrentWidget(self.timeline_page)
         else:
             self.stack.setCurrentWidget(self.results_page if key == "results" else self.json_page)
 
@@ -926,6 +1060,7 @@ class MainWindow(QMainWindow):
         self.results_page.show_result(result, self.theme)
         self.regex_page.show_result(result, self.theme)
         self.json_page.show_result(result)
+        self.timeline_page.show_result(result, self.theme)
         self.chat_page.set_cv(result.source)
         self.status.setText(
             f"{len(result.text):,} caractere  ·  {result.field_count} valori extrase  ·  "

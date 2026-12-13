@@ -134,6 +134,17 @@ SINGLE_DATE = re.compile(r"(?<![\w/.])(?P<start>" + DATE + r")(?![\w/])", re.IGN
 # Sfârșitul unei perioade rupte pe două rânduri („May 2019 Designer” / „Present”).
 PERIOD_END = re.compile(DATE + "|" + NOW, re.IGNORECASE)
 
+# Părțile unei date găsite de DATE, pentru cronologie: aceleași trei forme, dar cu grupuri cu nume.
+DATE_PARTS = re.compile(
+    r"^(?:"
+    r"(?P<month_name>" + any_of(MONTHS) + r")\.? +(?P<year1>" + YEAR + ")"     # Mar 2021, Ian. 2021
+    r"|(?:(?P<day>" + DAY + r")[/.])?(?P<month>" + MON + r")[/.](?P<year2>" + YEAR + ")"  # 03/2021, 15.03.2021
+    r"|(?P<year3>" + YEAR + ")"                                                # 2021
+    r")$",
+    re.IGNORECASE,
+)
+NOW_WORD = re.compile(r"^" + NOW + r"$", re.IGNORECASE)   # „prezent”, „Present”, „în curs”
+
 # --------------------------------------------------------------------------- #
 # 5. Titluri de secțiuni (română și engleză, cu sau fără diacritice)
 # --------------------------------------------------------------------------- #

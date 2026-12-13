@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict
 
 from .extractor import CVData
+from .timeline import Timeline, format_months, month_label, observations
 
 LINK_LABELS = {"linkedin": "LinkedIn", "github": "GitHub", "gitlab": "GitLab", "social": "Social", "web": "Web"}
 
@@ -84,4 +85,30 @@ def to_text(data: CVData) -> str:
         lines += ["", "COMPETENȚE", "  " + ", ".join(data.skills)]
     if data.certifications:
         lines += ["", "CERTIFICĂRI", *[f"  {c}" for c in data.certifications]]
+    return "\n".join(lines)
+
+
+def to_timeline_text(tl: Timeline, width: int = 40) -> str:
+    """Cronologia pentru linia de comandă: câte o bară din „█” pentru fiecare perioadă."""
+    lines = ["CRONOLOGIE"]
+    span = tl.span()
+    if span is None:
+        lines.append("  Nicio perioadă cu date complete.")
+    else:
+        first, last = span[0], max(span[1], tl.today + 1) if any(e.interval.ongoing for e in tl.bars) else span[1]
+        scale = width / max(last - first, 1)
+        lines.append(f"  {'':<34}{month_label(first, True):<{width // 2}}{month_label(last - 1, True):>{width - width // 2}}")
+        for e in tl.dated:
+            iv = e.interval
+            left = round((iv.start - first) * scale)
+            size = 1 if iv.point else max(1, round(iv.end * scale - first * scale) - left)
+            bar = " " * left + ("◆" if iv.point else "█" * size + ("▶" if iv.ongoing else ""))
+            kind = "Exp." if e.kind == "experience" else "Stud."
+            duration = "" if iv.point else format_months(iv.months)
+            lines.append(f"  {kind:<6}{e.name[:27]:<28}{bar:<{width + 1}} {duration}")
+    total = format_months(tl.total_experience) if tl.jobs else "necunoscută"
+    lines += ["", f"  Experiență totală: {total}"]
+    notes = observations(tl)
+    if notes:
+        lines += ["", "OBSERVAȚII", *[f"  - {n}" for n in notes]]
     return "\n".join(lines)

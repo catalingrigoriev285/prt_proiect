@@ -8,6 +8,7 @@ Fără argumente pornește interfața grafică. Cu ``--cli`` afișează rezultat
     python main.py --cli CV.pdf                 # rezumat în terminal
     python main.py --cli CV.pdf --json          # JSON
     python main.py --cli CV.pdf --markdown -o rezultat.md
+    python main.py --cli CV.pdf --timeline      # cronologia: experiență totală, pauze, suprapuneri
     python main.py --cli CV.pdf --chat          # întrebări despre CV, cu modelul local Ollama
     python main.py --mcp                        # server MCP pe stdin/stdout
 """
@@ -29,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="(cu --cli) afișează rezultatul ca JSON")
     parser.add_argument("--markdown", action="store_true", help="(cu --cli) afișează rezultatul ca Markdown")
     parser.add_argument("--patterns", action="store_true", help="(cu --cli) afișează numărul de potriviri pe expresie")
+    parser.add_argument("--timeline", action="store_true", help="(cu --cli) adaugă cronologia: experiență totală, pauze, suprapuneri")
     parser.add_argument("-o", "--output", help="(cu --cli) scrie rezultatul în fișier")
     parser.add_argument("--chat", action="store_true", help="(cu --cli) chat despre CV, cu modelul local Ollama")
     parser.add_argument("--mcp", action="store_true", help="pornește serverul MCP (stdin/stdout)")
@@ -41,8 +43,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not args.cli:
-        if args.json or args.markdown or args.patterns or args.output or args.chat:
-            parser.error("--json, --markdown, --patterns, --chat și -o se folosesc împreună cu --cli")
+        if args.json or args.markdown or args.patterns or args.timeline or args.output or args.chat:
+            parser.error("--json, --markdown, --patterns, --timeline, --chat și -o se folosesc împreună cu --cli")
         from cvparser.gui import run
 
         return run(args.file)
@@ -60,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(run_cli(args.file))
 
     from cvparser import parse_file
-    from cvparser.export import to_json, to_markdown, to_text
+    from cvparser.export import to_json, to_markdown, to_text, to_timeline_text
     from cvparser.patterns import PATTERNS
     from cvparser.readers import ReaderError
 
@@ -79,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.patterns:
         rows = [f"  {p.title:<24}{result.count(p.key):>4}" for p in PATTERNS]
         output += "\n\nPOTRIVIRI PE EXPRESIE\n" + "\n".join(rows)
+    if args.timeline:
+        from cvparser.timeline import build_timeline
+
+        output += "\n\n" + to_timeline_text(build_timeline(result.data))
 
     if args.output:
         Path(args.output).write_text(output + "\n", encoding="utf-8")

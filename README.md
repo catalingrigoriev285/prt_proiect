@@ -43,12 +43,13 @@ python main.py samples\cv_andrei_popescu.txt    # pornește cu un CV deja deschi
 
 1. Apasă **Deschide CV** (sau `Ctrl+O`) ori trage fișierul peste fereastră. Analiza pornește imediat.
 2. **Rezultate** arată datele extrase pe carduri: profil și contact, experiență, educație, limbi străine, competențe, certificări. În dreapta este textul citit din fișier, cu fiecare potrivire colorată după tipul ei; legenda de deasupra arată câte potriviri are fiecare tip.
-3. **Expresii regulate** listează toate expresiile cu numărul de potriviri din CV-ul curent. La selectarea unui rând se văd expresia completă (cu comentarii) și doar potrivirile ei în text.
-4. **JSON** arată rezultatul structurat, cu buton de copiere.
-5. **Exportă JSON** și **Exportă Markdown** salvează rezultatul într-un fișier.
-6. **Chat** răspunde la întrebări despre CV-ul deschis, cu un model care rulează local (vezi [Chat și server MCP](#chat-și-server-mcp)).
-7. **Setări** (stânga-jos) schimbă mărimea interfeței, între 90% și 200%, și tema. Mărimea se poate schimba și cu `Ctrl` `+` / `Ctrl` `-` / `Ctrl` `0` (pe Mac `⌘`). Schimbarea se vede imediat, iar fereastra crește dacă textul mai mare nu mai încape, fără să iasă de pe ecran. Alegerile rămân salvate la repornire.
-8. Butonul de sub **Setări** comută repede între tema luminoasă și cea întunecată.
+3. **Expresii regulate** listează toate expresiile cu numărul de potriviri din CV-ul curent. La selectarea unui rând se vede **diagrama** expresiei (vezi [Diagramele expresiilor](#diagramele-expresiilor)) sau, cu butonul **Sursă**, textul ei complet; dedesubt sunt doar potrivirile ei în text. Mouse-ul peste un nod al diagramei arată explicația lui și bucata de expresie corespunzătoare; un clic pe un grup cu nume (de exemplu `domain` la E-mail) evidențiază în text doar partea găsită de grup. Diagrama se mărește cu butoanele sau cu `Ctrl` + rotița și se poate salva ca SVG.
+4. **Cronologie** așază experiența și studiile pe o axă a timpului (vezi [Cronologia](#cronologia)): experiența totală, pauzele mai lungi de 6 luni și locurile de muncă suprapuse.
+5. **JSON** arată rezultatul structurat, cu buton de copiere.
+6. **Exportă JSON** și **Exportă Markdown** salvează rezultatul într-un fișier.
+7. **Chat** răspunde la întrebări despre CV-ul deschis, cu un model care rulează local (vezi [Chat și server MCP](#chat-și-server-mcp)).
+8. **Setări** (stânga-jos) schimbă mărimea interfeței, între 90% și 200%, și tema. Mărimea se poate schimba și cu `Ctrl` `+` / `Ctrl` `-` / `Ctrl` `0` (pe Mac `⌘`). Schimbarea se vede imediat, iar fereastra crește dacă textul mai mare nu mai încape, fără să iasă de pe ecran. Alegerile rămân salvate la repornire.
+9. Butonul de sub **Setări** comută repede între tema luminoasă și cea întunecată.
 
 Mărimile textului sunt aceleași pe Windows și pe macOS: Qt socotește punctele tipografice la 96 de pixeli pe inch pe Windows și la 72 pe macOS, așa că pe Mac textul ieșea cu un sfert mai mic. Foaia de stil transformă acum punctele în pixeli ([theme.py](cvparser/theme.py)), iar 100% arată la fel pe ambele sisteme.
 
@@ -59,6 +60,7 @@ python main.py --cli CV.pdf                       # rezumat text
 python main.py --cli CV.pdf --json                # JSON
 python main.py --cli CV.docx --markdown -o cv.md  # Markdown, scris în fișier
 python main.py --cli CV.html --patterns           # adaugă numărul de potriviri pe expresie
+python main.py --cli CV.pdf --timeline            # adaugă cronologia: experiență totală, pauze, suprapuneri
 python main.py --cli CV.pdf --chat                # întrebări despre CV, în terminal
 python main.py --mcp                              # server MCP pe stdin/stdout
 ```
@@ -104,6 +106,8 @@ Toate sunt în [cvparser/patterns.py](cvparser/patterns.py). Fiecare expresie es
 | 17 | `SKILL_SPLIT` | lista de competențe | separă după `, ; | •` fără a rupe `C++`, `C#`, `.NET`, `Node.js`; virgula din paranteze nu separă: `Python (Django, Flask)`; un rând de proză încheie lista |
 | 18 | `TECH` | tehnologii cunoscute | folosită când CV-ul nu are secțiune de competențe; `Java` nu se potrivește în `JavaScript`, nici `C` în `C++` |
 | 19 | `HTML_*` | curățarea HTML-ului | elimină `<script>`/`<style>` (cu referință inversă `\1` la tagul de închidere) și comentariile, păstrează adresele din `href` |
+| 20 | `DATE_PARTS` | luna și anul unei date | aceleași trei forme ca `DATE` (`Mar 2021`, `03/2021`, `15.03.2021`, `2021`), dar cu grupuri cu nume; folosită de cronologie; `20XX` este recunoscut ca an necompletat |
+| 21 | `TOKEN` | atomii unei expresii regulate | expresia care citește celelalte expresii (vezi [Diagramele expresiilor](#diagramele-expresiilor)): `\1` înaintea lui `\x`, `(?P=nume)` înaintea lui `(`, `]` scăpat în clasă, cuantificatori leneși `{2,5}?` |
 
 ### Cum decurge analiza
 
@@ -113,6 +117,44 @@ Toate sunt în [cvparser/patterns.py](cvparser/patterns.py). Fiecare expresie es
 4. **Extragere** ([extractor.py](cvparser/extractor.py)): contactele se caută în tot textul, numele în antet, iar studiile, experiența, limbile și competențele în secțiunile lor. Fiecare perioadă găsită într-o secțiune începe o intrare nouă; funcția și angajatorul se iau din rândurile de lângă ea.
 5. **Fotografia** ([images.py](cvparser/images.py)): din PDF (prima pagină), DOCX și HTML (`<img src>`, inclusiv imagini `data:image/...;base64`) se păstrează doar imaginea care arată a fotografie: cel puțin 100 px, aproape pătrată și cu mii de culori (iconițele și logourile au câteva sute). Apare în locul inițialelor din interfață.
 6. **Rezultat**: un obiect `CVData` și lista potrivirilor (expresie, poziție), folosită la evidențierea din interfață.
+
+## Diagramele expresiilor
+
+Diagrama din pagina **Expresii regulate** este produsă de un mic translator, scris în proiect, care citește sursa expresiei:
+
+```
+sursa expresiei ──> analiza lexicală ──> analiza sintactică ──> simplificare ──> diagramă
+  (text)              TOKEN (regex)       parser recursiv       pentru afișare    (QPainter)
+                      -> atomi            descendent -> arbore
+```
+
+1. **Analiza lexicală** ([regex_ast.py](cvparser/regex_ast.py)): expresia `TOKEN`, tot o expresie regulată, taie sursa în atomi: deschideri de grup (`(`, `(?:`, `(?P<nume>`, `(?<!` …), `)`, `|`, cuantificatori, clase `[...]`, secvențe `\x`, ancore, caractere. Atomii acoperă toată sursa, fără goluri.
+2. **Analiza sintactică**: un parser recursiv descendent, după gramatica
+
+   ```
+   alternativă := secvență ( "|" secvență )*
+   secvență    := ( atom cuantificator? )*
+   atom        := grup | clasă | secvență-escape | ancoră | "." | caracter | referință
+   grup        := "(" deschidere? alternativă ")"
+   ```
+
+   Greșelile sunt raportate cu poziția lor: `„(” fără „)” pereche (poziția 0)`.
+3. **Verificare**: funcția `unparse` reconstruiește sursa din arbore. Testele cer ca, pentru fiecare dintre cele 19 expresii, sursa reconstruită să fie identică cu originalul, iar numărul de grupuri să fie cel raportat de modulul `re`.
+4. **Simplificare**: caracterele alăturate devin un cuvânt, grupurile `(?:…)` dispar (doar grupează), alternativele imbricate urcă un nivel, iar listele lungi de variante simple (cele 39 de luni, cele 61 de tehnologii) devin un singur nod „una dintre N”.
+5. **Diagrama** ([railroad.py](cvparser/railroad.py)): fiecare nod este măsurat (lățime, cât se întinde deasupra și sub linie), așezat, apoi desenat. Textul exact este o căsuță colorată, clasele de caractere căsuțe dreptunghiulare, ancorele pilule; o alternativă pune variantele una sub alta; `?` adaugă o linie care ocolește elementul, `+`, `*`, `{m,n}` o buclă de întoarcere cu eticheta „de m–n ori”; grupurile cu nume și verificările înainte / înapoi (`(?<!…)`, `(?!…)`) sunt chenare punctate, cu eticheta „nu este precedat de”, „urmat de” etc.
+
+## Cronologia
+
+Pagina **Cronologie** și opțiunea `--timeline` folosesc perioadele găsite de `DATE_RANGE` / `SINGLE_DATE` la extragere. Logica este în [timeline.py](cvparser/timeline.py):
+
+- fiecare capăt al perioadei este citit cu `DATE_PARTS`; „prezent”, „Present”, „în curs” înseamnă luna curentă;
+- un an fără lună este considerat aproximativ: „2019 – 2021” are 2 ani, iar în grafic capetele lui sunt estompate;
+- **experiența totală** este reuniunea perioadelor de lucru, deci lunile în care două posturi se suprapun sunt numărate o singură dată;
+- **pauzele** sunt perioadele de peste 6 luni fără nicio activitate, nici lucru, nici studii; la un capăt aproximativ pauza este raportată doar dacă depășește pragul chiar și în varianta cea mai scurtă posibilă;
+- **suprapunerile** sunt posturile care au cel puțin 2 luni comune; suprapunerile de sub un an la un capăt aproximativ sunt ignorate, fiindcă pot proveni doar din lipsa lunii;
+- un singur an la studii (anul absolvirii) este un romb, nu o bară; perioadele necompletate din șabloane (`20XX`) sunt enumerate la observații.
+
+Aceleași calcule ajung și la chat, prin unealta `get_cv_timeline`, ca modelul local să nu fie nevoit să adune singur lunile.
 
 ## Chat și server MCP
 
@@ -136,6 +178,7 @@ Sunt definite în [cvparser/mcp_server.py](cvparser/mcp_server.py). Serverul ți
 | `get_cv_overview()` | numele, contactul și numărul de intrări din fiecare secțiune |
 | `get_cv_section(section)` | o secțiune în format JSON: `contact`, `summary`, `experience`, `education`, `languages`, `skills`, `certifications` |
 | `search_cv_text(query)` | rândurile din textul CV-ului care conțin cuvântul căutat, fără a ține cont de majuscule și diacritice |
+| `get_cv_timeline()` | experiența totală, durata fiecărui post și a studiilor, pauzele mai lungi de 6 luni, posturile suprapuse |
 | `get_cv_text()` | textul citit din fișier (cel mult 6000 de caractere) |
 
 Descrierile uneltelor și mesajele lor sunt în engleză, fiindcă le citește modelul.
@@ -175,6 +218,8 @@ python -m pytest tests
 
 Testele din [tests/test_patterns.py](tests/test_patterns.py) verifică fiecare expresie pe cazurile-limită din tabel, atât potriviri corecte, cât și texte care nu trebuie să se potrivească, plus cele patru fișiere de exemplu.
 
+Testele din [tests/test_regex_ast.py](tests/test_regex_ast.py) verifică translatorul de expresii: atomii pentru cazuri dificile, reconstruirea exactă a fiecărei expresii din arbore, erorile cu poziție și diagrama fiecărei expresii. Testele din [tests/test_timeline.py](tests/test_timeline.py) verifică citirea perioadelor, experiența totală, pauzele și suprapunerile, inclusiv cazurile cu ani fără lună.
+
 Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama.
 
 ## Structura proiectului
@@ -186,11 +231,15 @@ cvparser/
   readers.py            PDF / DOCX / HTML / TXT -> text
   extractor.py          text -> date structurate
   export.py             JSON, Markdown, text pentru terminal
+  regex_ast.py          expresie regulată -> atomi -> arbore (pentru diagramă)
+  railroad.py           diagrama unei expresii (QPainter, export SVG)
+  timeline.py           perioade -> intervale: experiență totală, pauze, suprapuneri
   mcp_server.py         serverul MCP (uneltele pentru model)
   chat.py               conversația: model Ollama + client MCP
   gui.py                fereastra PySide6
   chat_page.py          pagina Chat din fereastră
   settings_page.py      pagina Setări (mărimea interfeței, tema)
+  timeline_page.py      pagina Cronologie (grafic Gantt)
   theme.py              culori, foaie de stil, pictograme
 samples/                CV-uri de exemplu
 tests/                  teste pytest

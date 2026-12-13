@@ -23,6 +23,7 @@ from mcp.server.mcpserver import MCPServer
 from .export import to_text
 from .extractor import Result, fold, parse_file
 from .readers import ReaderError
+from .timeline import build_timeline, to_dict as timeline_dict
 
 SECTIONS = ("contact", "summary", "experience", "education", "languages", "skills", "certifications")
 MAX_TEXT = 6000  # caractere din textul brut trimise modelului
@@ -46,7 +47,7 @@ mcp = MCPServer(
     "cvparser",
     instructions=(
         "Tools for reading a CV / resume (pdf, docx, html, txt). Load the file with load_cv, "
-        "then answer with get_cv_overview, get_cv_section and search_cv_text."
+        "then answer with get_cv_overview, get_cv_section, get_cv_timeline and search_cv_text."
     ),
 )
 
@@ -152,6 +153,20 @@ def search_cv_text(query: str) -> str:
         out.append(f"- {lines[i]}" + (f"\n  {following}" if following else ""))
     more = f"\n({len(hits) - MAX_HITS} more)" if len(hits) > MAX_HITS else ""
     return f"{len(hits)} lines contain '{query}':\n" + "\n".join(out) + more
+
+
+@mcp.tool()
+def get_cv_timeline() -> str:
+    """Return the career timeline of the loaded CV: total work experience (computed from the job periods,
+    overlapping months counted once), each job and study with its duration, gaps longer than 6 months
+    and overlapping jobs.
+
+    Use it for questions like "how many years of experience?", "how long did they work at X?",
+    "are there gaps in the career?".
+    """
+    if _current is None:
+        return NO_CV
+    return _json(timeline_dict(build_timeline(_current.data)))
 
 
 @mcp.tool()

@@ -29,6 +29,8 @@ You only have the overview below. Get the actual CV content with the tools:
   certifications.
 - search_cv_text(query): finds one specific word anywhere in the CV (a technology, a company, a city).
   Use it for questions like "does he know X?" or "has he worked with X?": search_cv_text("X").
+- get_cv_timeline(): total years of work experience, how long each job lasted, career gaps,
+  overlapping jobs. Use it for "how many years of experience?" or "how long did he work at X?".
 - get_cv_text(): the full CV text.
 
 Rules:
@@ -49,12 +51,14 @@ ROUTE_PROMPT = """Pick the tool needed to answer the user's last question about 
   technologies) or certifications. Set "section".
 - search_cv_text: the question asks whether one specific thing is mentioned (a technology, a company,
   a licence). Set "query" to that single word, in the language of the CV.
+- get_cv_timeline: the question is about durations: total years of experience, how long a job
+  lasted, gaps in the career, overlapping jobs.
 - get_cv_text: the question needs the whole CV.
 - none: only for greetings or thanks. Every question about the person needs a tool."""
 ROUTE_SCHEMA = {
     "type": "object",
     "properties": {
-        "tool": {"type": "string", "enum": ["get_cv_section", "search_cv_text", "get_cv_text", "none"]},
+        "tool": {"type": "string", "enum": ["get_cv_section", "search_cv_text", "get_cv_timeline", "get_cv_text", "none"]},
         "section": {
             "type": "string",
             "enum": ["contact", "summary", "experience", "education", "languages", "skills", "certifications"],
@@ -238,7 +242,7 @@ class ChatSession:
             arguments = {"section": choice["section"]}
         elif tool == "search_cv_text" and str(choice.get("query", "")).strip():
             arguments = {"query": str(choice["query"]).strip()}
-        elif tool == "get_cv_text":
+        elif tool in ("get_cv_text", "get_cv_timeline"):
             arguments = {}
         else:
             return []
