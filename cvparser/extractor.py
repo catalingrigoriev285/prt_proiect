@@ -92,6 +92,7 @@ class Result:
     elapsed_ms: float = 0.0
     html_cleanups: int = 0
     photo: bytes | None = None  # fotografia din CV (PNG/JPEG), dacă există
+    raw: str = ""  # textul dat de cititor, înainte de normalizare (pentru pagina „Etape analiză”)
 
     def matches(self, pattern_key: str) -> list[Span]:
         return [s for s in self.spans if s.pattern == pattern_key]
@@ -686,7 +687,7 @@ def parse_text(text: str, source: str = "") -> Result:
     data = extractor.run()
     elapsed = (time.perf_counter() - started) * 1000
     spans = [s for s in extractor.spans if s.end > s.start]
-    return Result(source, extractor.text, data, spans, extractor.sections, elapsed)
+    return Result(source, extractor.text, data, spans, extractor.sections, elapsed, raw=text)
 
 
 def parse_file(path: str | Path) -> Result:

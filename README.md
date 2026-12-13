@@ -43,14 +43,16 @@ python main.py samples\cv_andrei_popescu.txt    # pornește cu un CV deja deschi
 
 1. Apasă **Deschide CV** (sau `Ctrl+O`) ori trage fișierul peste fereastră. Analiza pornește imediat.
 2. **Rezultate** arată datele extrase pe carduri: profil și contact, experiență, educație, limbi străine, competențe, certificări. În dreapta este textul citit din fișier, cu fiecare potrivire colorată după tipul ei; legenda de deasupra arată câte potriviri are fiecare tip.
-3. **Expresii regulate** listează toate expresiile cu numărul de potriviri din CV-ul curent. La selectarea unui rând se vede **diagrama** expresiei (vezi [Diagramele expresiilor](#diagramele-expresiilor)) sau, cu butonul **Sursă**, textul ei complet; dedesubt sunt doar potrivirile ei în text. Mouse-ul peste un nod al diagramei arată explicația lui și bucata de expresie corespunzătoare; un clic pe un grup cu nume (de exemplu `domain` la E-mail) evidențiază în text doar partea găsită de grup. Diagrama se mărește cu butoanele sau cu `Ctrl` + rotița și se poate salva ca SVG.
-4. **Cronologie** așază experiența și studiile pe o axă a timpului (vezi [Cronologia](#cronologia)): experiența totală, pauzele mai lungi de 6 luni și locurile de muncă suprapuse.
-5. **JSON** arată rezultatul structurat, cu buton de copiere.
-6. **Exportă JSON** și **Exportă Markdown** salvează rezultatul într-un fișier.
-7. **Chat** răspunde la întrebări despre CV-ul deschis, cu un model care rulează local (vezi [Chat și server MCP](#chat-și-server-mcp)).
-8. **Comparare** pune alături între 2 și 6 CV-uri: un tabel cu statistici și recomandarea modelului local (vezi [Compararea CV-urilor](#compararea-cv-urilor)).
-9. **Setări** (stânga-jos) schimbă mărimea interfeței, între 90% și 200%, și tema. Mărimea se poate schimba și cu `Ctrl` `+` / `Ctrl` `-` / `Ctrl` `0` (pe Mac `⌘`). Schimbarea se vede imediat, iar fereastra crește dacă textul mai mare nu mai încape, fără să iasă de pe ecran. Alegerile rămân salvate la repornire.
-10. Butonul de sub **Setări** comută repede între tema luminoasă și cea întunecată.
+3. **Etape analiză** arată, pas cu pas, cum vede parserul CV-ul: citire → normalizare → secțiuni → expresii → date (vezi [Etapele analizei](#etapele-analizei)). Se trece de la o etapă la alta cu butoanele, cu săgețile de pe tastatură sau automat, cu **Prezentare**; evidențierile fiecărei etape apar de sus în jos, ca și cum parserul ar parcurge textul. Pagina este gândită pentru prezentarea proiectului.
+4. **Expresii regulate** listează toate expresiile cu numărul de potriviri din CV-ul curent. La selectarea unui rând se vede **diagrama** expresiei (vezi [Diagramele expresiilor](#diagramele-expresiilor)) sau, cu butonul **Sursă**, textul ei complet; dedesubt sunt doar potrivirile ei în text. Mouse-ul peste un nod al diagramei arată explicația lui și bucata de expresie corespunzătoare; un clic pe un grup cu nume (de exemplu `domain` la E-mail) evidențiază în text doar partea găsită de grup. Diagrama se mărește cu butoanele sau cu `Ctrl` + rotița și se poate salva ca SVG.
+5. **Cronologie** așază experiența și studiile pe o axă a timpului (vezi [Cronologia](#cronologia)): experiența totală, pauzele mai lungi de 6 luni și locurile de muncă suprapuse.
+6. **Radiografie PDF** desenează pagina originală a PDF-ului și pune un chenar colorat peste fiecare potrivire, în culorile din legendă (vezi [Radiografia PDF](#radiografia-pdf)). Mouse-ul peste un chenar arată expresia care l-a găsit și textul; un clic deschide expresia în **Expresii regulate**. Tipurile de chenare se pot ascunde din legendă; pentru PDF-urile cu mai multe pagini există ◀ ▶.
+7. **JSON** arată rezultatul structurat, cu buton de copiere.
+8. **Exportă JSON** și **Exportă Markdown** salvează rezultatul într-un fișier.
+9. **Chat** răspunde la întrebări despre CV-ul deschis, cu un model care rulează local (vezi [Chat și server MCP](#chat-și-server-mcp)).
+10. **Comparare** pune alături între 2 și 6 CV-uri: un tabel cu statistici și recomandarea modelului local (vezi [Compararea CV-urilor](#compararea-cv-urilor)).
+11. **Setări** (stânga-jos) schimbă mărimea interfeței, între 90% și 200%, și tema. Mărimea se poate schimba și cu `Ctrl` `+` / `Ctrl` `-` / `Ctrl` `0` (pe Mac `⌘`). Schimbarea se vede imediat, iar fereastra crește dacă textul mai mare nu mai încape, fără să iasă de pe ecran. Alegerile rămân salvate la repornire.
+12. Butonul de sub **Setări** comută repede între tema luminoasă și cea întunecată.
 
 Mărimile textului sunt aceleași pe Windows și pe macOS: Qt socotește punctele tipografice la 96 de pixeli pe inch pe Windows și la 72 pe macOS, așa că pe Mac textul ieșea cu un sfert mai mic. Foaia de stil transformă acum punctele în pixeli ([theme.py](cvparser/theme.py)), iar 100% arată la fel pe ambele sisteme.
 
@@ -121,6 +123,8 @@ Toate sunt în [cvparser/patterns.py](cvparser/patterns.py). Fiecare expresie es
 5. **Fotografia** ([images.py](cvparser/images.py)): din PDF (prima pagină), DOCX și HTML (`<img src>`, inclusiv imagini `data:image/...;base64`) se păstrează doar imaginea care arată a fotografie: cel puțin 100 px, aproape pătrată și cu mii de culori (iconițele și logourile au câteva sute). Apare în locul inițialelor din interfață.
 6. **Rezultat**: un obiect `CVData` și lista potrivirilor (expresie, poziție), folosită la evidențierea din interfață.
 
+Pașii 1–4 și 6 se pot urmări în aplicație, pe pagina **Etape analiză** (vezi [Etapele analizei](#etapele-analizei)).
+
 ## Diagramele expresiilor
 
 Diagrama din pagina **Expresii regulate** este produsă de un mic translator, scris în proiect, care citește sursa expresiei:
@@ -158,6 +162,30 @@ Pagina **Cronologie** și opțiunea `--timeline` folosesc perioadele găsite de 
 - un singur an la studii (anul absolvirii) este un romb, nu o bară; perioadele necompletate din șabloane (`20XX`) sunt enumerate la observații.
 
 Aceleași calcule ajung și la chat, prin unealta `get_cv_timeline`, ca modelul local să nu fie nevoit să adune singur lunile.
+
+## Etapele analizei
+
+Pagina **Etape analiză** ([pipeline_page.py](cvparser/pipeline_page.py), calculele în [pipeline.py](cvparser/pipeline.py)) arată ce face fiecare pas, pe CV-ul deschis:
+
+| Etapă | Ce se vede |
+|---|---|
+| 1. Citire | textul dat de cititor (pypdf, python-docx); la HTML, sursa paginii alături, cu ce elimină expresiile `HTML_*`: comentariile și blocurile `<script>`/`<style>` în roșu, tagurile estompate, adresele păstrate din `href` în albastru |
+| 2. Normalizare | textul citit și textul normalizat, unul lângă altul: în stânga, cu roșu, ce s-a eliminat sau înlocuit, în dreapta, cu verde, ce a apărut în loc; deasupra, câte schimbări a făcut fiecare regulă (ș/ț cu sedilă, spații speciale, glife PDF → „•”, rânduri goale repetate …) |
+| 3. Secțiuni | blocurile găsite de `SECTION`, colorate alternativ, cu titlurile evidențiate și antetul marcat separat |
+| 4. Expresii | toate potrivirile, în culorile tipurilor lor, cu numărul de potriviri pe tip |
+| 5. Date | textul cu potrivirile alături de obiectul `CVData` (JSON) |
+
+Comparația dintre textul citit și cel normalizat se face întâi pe rânduri, potrivite după conținut (spațiile nu contează), apoi pe caractere, doar în rândurile diferite; testele verifică pe toate fișierele de exemplu că ce s-a eliminat și ce s-a adăugat explică exact diferența de lungime.
+
+## Radiografia PDF
+
+Pagina **Radiografie PDF** ([xray_page.py](cvparser/xray_page.py), potrivirea textelor în [xray.py](cvparser/xray.py)) desenează pagina cu QtPdf, modulul PDF din PySide6. Textul analizat vine însă din pypdf, iar QtPdf are propriul text, cu poziția fiecărui caracter pe pagină. Cele două diferă prin spații și rânduri noi („Graph ic De sign” față de „Graph ic Design”), așa că sunt comparate **fără spații**:
+
+1. ambele texte sunt aduse la aceeași formă: fără spații, litere mici, fără diacritice, cu cratimele și ghilimelele unificate, fiecare caracter ținând minte poziția lui inițială;
+2. fiecare potrivire, adusă la aceeași formă, este căutată în textul paginilor, de la poziția la care ar trebui să fie după potrivirea anterioară (așa un cuvânt repetat ajunge la apariția corectă); dacă nu este găsită acolo, de la început (PDF-urile cu două coloane pot avea altă ordine);
+3. poziția găsită devine (pagină, început, lungime) pentru QtPdf, care întoarce dreptunghiurile textului; dreptunghiurile literelor de pe același rând sunt unite într-unul singur.
+
+Pe cele șase PDF-uri de exemplu sunt găsite toate potrivirile, iar testele verifică că textul selectat de QtPdf este chiar textul potrivirii. Titlurile de secțiuni nu primesc chenar. Pentru DOCX, HTML și TXT pagina explică de ce nu are ce desena: aceste formate nu au o așezare fixă în pagină.
 
 ## Chat și server MCP
 
@@ -233,7 +261,7 @@ python -m pytest tests
 
 Testele din [tests/test_patterns.py](tests/test_patterns.py) verifică fiecare expresie pe cazurile-limită din tabel, atât potriviri corecte, cât și texte care nu trebuie să se potrivească, plus cele patru fișiere de exemplu.
 
-Testele din [tests/test_regex_ast.py](tests/test_regex_ast.py) verifică translatorul de expresii: atomii pentru cazuri dificile, reconstruirea exactă a fiecărei expresii din arbore, erorile cu poziție și diagrama fiecărei expresii. Testele din [tests/test_timeline.py](tests/test_timeline.py) verifică citirea perioadelor, experiența totală, pauzele și suprapunerile, inclusiv cazurile cu ani fără lună.
+Testele din [tests/test_regex_ast.py](tests/test_regex_ast.py) verifică translatorul de expresii: atomii pentru cazuri dificile, reconstruirea exactă a fiecărei expresii din arbore, erorile cu poziție și diagrama fiecărei expresii. Testele din [tests/test_timeline.py](tests/test_timeline.py) verifică citirea perioadelor, experiența totală, pauzele și suprapunerile, inclusiv cazurile cu ani fără lună. Testele din [tests/test_pipeline.py](tests/test_pipeline.py) verifică regulile de normalizare, comparația textelor și etapele paginii, iar [tests/test_xray.py](tests/test_xray.py) găsirea potrivirilor pe pagină, inclusiv pe PDF-urile de exemplu.
 
 Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama. La fel lucrează [tests/test_compare.py](tests/test_compare.py), care verifică statisticile comparației, căutarea cuvintelor din cerință, ce primește modelul și cum rezultă clasamentul.
 
@@ -249,6 +277,8 @@ cvparser/
   regex_ast.py          expresie regulată -> atomi -> arbore (pentru diagramă)
   railroad.py           diagrama unei expresii (QPainter, export SVG)
   timeline.py           perioade -> intervale: experiență totală, pauze, suprapuneri
+  pipeline.py           etapele analizei: reguli de normalizare, comparația textelor, HTML
+  xray.py               potrivire -> poziția ei în textul paginii PDF
   mcp_server.py         serverul MCP (uneltele pentru model)
   chat.py               conversația: model Ollama + client MCP
   gui.py                fereastra PySide6
@@ -257,6 +287,8 @@ cvparser/
   compare_page.py       pagina Comparare din fereastră
   settings_page.py      pagina Setări (mărimea interfeței, tema)
   timeline_page.py      pagina Cronologie (grafic Gantt)
+  pipeline_page.py      pagina Etape analiză
+  xray_page.py          pagina Radiografie PDF (QtPdf)
   theme.py              culori, foaie de stil, pictograme
 samples/                CV-uri de exemplu
 tests/                  teste pytest

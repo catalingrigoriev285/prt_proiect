@@ -238,6 +238,10 @@ ICONS = {
                 '2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.3 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 '
                 '0-1.500 1z"/>',
     "timeline": '<path d="M4 6h9M8 12h10M6 18h7"/><path d="M3 3v18h18"/>',
+    "pipeline": '<circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>'
+                '<path d="M7 12h3M14 12h3"/>',
+    "scan": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5"/><path d="M14 3v5h5v3"/>'
+            '<circle cx="16.500" cy="16.500" r="3"/><path d="M21 21l-2.300-2.300"/>',
     "zoomin": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.300-4.300M8 11h6M11 8v6"/>',
     "zoomout": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.300-4.300M8 11h6"/>',
     "fit": '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',

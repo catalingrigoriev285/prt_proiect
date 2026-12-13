@@ -45,10 +45,12 @@ from .export import LINK_LABELS, to_json, to_markdown
 from .extractor import Result, Span, parse_file
 from .images import IMAGE_FORMATS, pillow_installed
 from .patterns import PATTERNS
+from .pipeline_page import PipelinePage
 from .readers import FILE_FILTER, ReaderError
 from .railroad import RailroadView
 from .settings_page import Segmented, SettingsPage, save, saved_scale, saved_theme
 from .timeline_page import TimelinePage
+from .xray_page import XrayPage
 
 APP_NAME = "CV Parser"
 
@@ -794,8 +796,10 @@ class ParseWorker(QThread):
 class MainWindow(QMainWindow):
     VIEWS = (
         ("results", "Rezultate", "user"),
+        ("pipeline", "Etape analiză", "pipeline"),
         ("regex", "Expresii regulate", "regex"),
         ("timeline", "Cronologie", "timeline"),
+        ("xray", "Radiografie PDF", "scan"),
         ("json", "JSON", "braces"),
         ("chat", "Chat", "chat"),
         ("compare", "Comparare", "compare"),
@@ -832,13 +836,16 @@ class MainWindow(QMainWindow):
         self.regex_page = RegexPage()
         self.json_page = JsonPage()
         self.timeline_page = TimelinePage()
+        self.pipeline_page = PipelinePage()
+        self.xray_page = XrayPage()
+        self.xray_page.pattern_clicked.connect(self.open_pattern)
         self.chat_page = ChatPage()
         self.compare_page = ComparePage()
         self.settings_page = SettingsPage()
         self.settings_page.scale_changed.connect(self.set_scale)
         self.settings_page.theme_changed.connect(self.set_theme)
-        pages = (self.empty_page, self.results_page, self.regex_page, self.timeline_page, self.json_page,
-                 self.chat_page, self.compare_page, self.settings_page)
+        pages = (self.empty_page, self.results_page, self.pipeline_page, self.regex_page, self.timeline_page,
+                 self.xray_page, self.json_page, self.chat_page, self.compare_page, self.settings_page)
         for page in pages:
             self.stack.addWidget(page)
         right.addWidget(self.stack, 1)
@@ -970,6 +977,8 @@ class MainWindow(QMainWindow):
         self.compare_page.apply_theme(self.theme)
         self.regex_page.apply_theme(self.theme)
         self.timeline_page.apply_theme(self.theme)
+        self.pipeline_page.apply_theme(self.theme)
+        self.xray_page.apply_theme(self.theme)
         if self.result:
             self.results_page.show_result(self.result, self.theme)
 
@@ -1034,8 +1043,20 @@ class MainWindow(QMainWindow):
             self.chat_page.focus_input()
         elif key == "timeline":
             self.stack.setCurrentWidget(self.timeline_page)
+        elif key == "pipeline":
+            self.stack.setCurrentWidget(self.pipeline_page)
+            self.pipeline_page.setFocus()  # săgețile schimbă etapa
+        elif key == "xray":
+            self.stack.setCurrentWidget(self.xray_page)
         else:
             self.stack.setCurrentWidget(self.results_page if key == "results" else self.json_page)
+
+    def open_pattern(self, key: str) -> None:
+        """Deschide expresia în pagina „Expresii regulate” (clic pe un chenar din radiografie)."""
+        row = next((i for i, info in enumerate(PATTERNS) if info.key == key), None)
+        if row is not None:
+            self._show_view("regex")
+            self.regex_page.table.selectRow(row)
 
     # -- fișiere -------------------------------------------------------------- #
     def choose_file(self) -> None:
@@ -1067,6 +1088,8 @@ class MainWindow(QMainWindow):
         self.regex_page.show_result(result, self.theme)
         self.json_page.show_result(result)
         self.timeline_page.show_result(result, self.theme)
+        self.pipeline_page.show_result(result, self.theme)
+        self.xray_page.show_result(result, self.theme)
         self.chat_page.set_cv(result.source)
         self.status.setText(
             f"{len(result.text):,} caractere  ·  {result.field_count} valori extrase  ·  "
