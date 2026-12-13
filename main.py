@@ -8,6 +8,8 @@ Fără argumente pornește interfața grafică. Cu ``--cli`` afișează rezultat
     python main.py --cli CV.pdf                 # rezumat în terminal
     python main.py --cli CV.pdf --json          # JSON
     python main.py --cli CV.pdf --markdown -o rezultat.md
+    python main.py --cli CV.pdf --chat          # întrebări despre CV, cu modelul local Ollama
+    python main.py --mcp                        # server MCP pe stdin/stdout
 """
 
 from __future__ import annotations
@@ -28,17 +30,34 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--markdown", action="store_true", help="(cu --cli) afișează rezultatul ca Markdown")
     parser.add_argument("--patterns", action="store_true", help="(cu --cli) afișează numărul de potriviri pe expresie")
     parser.add_argument("-o", "--output", help="(cu --cli) scrie rezultatul în fișier")
+    parser.add_argument("--chat", action="store_true", help="(cu --cli) chat despre CV, cu modelul local Ollama")
+    parser.add_argument("--mcp", action="store_true", help="pornește serverul MCP (stdin/stdout)")
     args = parser.parse_args(argv)
 
+    if args.mcp:
+        from cvparser.mcp_server import main as serve
+
+        serve()
+        return 0
+
     if not args.cli:
-        if args.json or args.markdown or args.patterns or args.output:
-            parser.error("--json, --markdown, --patterns și -o se folosesc împreună cu --cli")
+        if args.json or args.markdown or args.patterns or args.output or args.chat:
+            parser.error("--json, --markdown, --patterns, --chat și -o se folosesc împreună cu --cli")
         from cvparser.gui import run
 
         return run(args.file)
 
     if not args.file:
         parser.error("--cli are nevoie de un fișier")
+
+    if args.chat:
+        import asyncio
+
+        from cvparser.chat import run_cli
+
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
+        return asyncio.run(run_cli(args.file))
 
     from cvparser import parse_file
     from cvparser.export import to_json, to_markdown, to_text

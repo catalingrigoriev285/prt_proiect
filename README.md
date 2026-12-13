@@ -22,8 +22,13 @@ Pe Linux/macOS: `python3 -m venv .venv`, apoi `source .venv/bin/activate`.
 | Bibliotecă | La ce este folosită |
 |---|---|
 | `PySide6` | interfața grafică |
-| `pypdf[image]` | transformă PDF-ul în text; cu Pillow, scoate și fotografia din CV |
+| `pypdf` | transformă PDF-ul în text |
+| `Pillow` | citește imaginile, pentru fotografia din CV |
 | `python-docx` | transformă documentul Word în text |
+| `mcp` | serverul MCP și clientul folosit de chat |
+| `ollama` | legătura cu modelul local, pentru chat |
+
+Pentru chat este nevoie și de [Ollama](https://ollama.com), cu modelul descărcat: `ollama pull qwen3:1.7b`. Restul aplicației funcționează și fără el.
 
 Extragerea informațiilor folosește doar modulul standard `re`. HTML-ul este curățat tot cu expresii regulate, fără o bibliotecă de parsare.
 
@@ -41,7 +46,8 @@ python main.py samples\cv_andrei_popescu.txt    # pornește cu un CV deja deschi
 3. **Expresii regulate** listează toate expresiile cu numărul de potriviri din CV-ul curent. La selectarea unui rând se văd expresia completă (cu comentarii) și doar potrivirile ei în text.
 4. **JSON** arată rezultatul structurat, cu buton de copiere.
 5. **Exportă JSON** și **Exportă Markdown** salvează rezultatul într-un fișier.
-6. Butonul din colțul stânga-jos comută între tema luminoasă și cea întunecată.
+6. **Chat** răspunde la întrebări despre CV-ul deschis, cu un model care rulează local (vezi [Chat și server MCP](#chat-și-server-mcp)).
+7. Butonul din colțul stânga-jos comută între tema luminoasă și cea întunecată.
 
 ### Linia de comandă
 
@@ -50,6 +56,8 @@ python main.py --cli CV.pdf                       # rezumat text
 python main.py --cli CV.pdf --json                # JSON
 python main.py --cli CV.docx --markdown -o cv.md  # Markdown, scris în fișier
 python main.py --cli CV.html --patterns           # adaugă numărul de potriviri pe expresie
+python main.py --cli CV.pdf --chat                # întrebări despre CV, în terminal
+python main.py --mcp                              # server MCP pe stdin/stdout
 ```
 
 ### Fișiere de exemplu
@@ -103,6 +111,58 @@ Toate sunt în [cvparser/patterns.py](cvparser/patterns.py). Fiecare expresie es
 5. **Fotografia** ([images.py](cvparser/images.py)): din PDF (prima pagină), DOCX și HTML (`<img src>`, inclusiv imagini `data:image/...;base64`) se păstrează doar imaginea care arată a fotografie: cel puțin 100 px, aproape pătrată și cu mii de culori (iconițele și logourile au câteva sute). Apare în locul inițialelor din interfață.
 6. **Rezultat**: un obiect `CVData` și lista potrivirilor (expresie, poziție), folosită la evidențierea din interfață.
 
+## Chat și server MCP
+
+Aplicația are un server [MCP](https://modelcontextprotocol.io) (Model Context Protocol) care oferă parserul ca unelte pentru un model de limbaj, și un chat care le folosește.
+
+```
+pagina Chat ──> ChatSession ──> Ollama (qwen3:1.7b, local)
+                     │
+                     └── client MCP ──stdio──> python -m cvparser.mcp_server ──> parse_file()
+```
+
+Nimic nu părăsește calculatorul: modelul rulează în Ollama, iar serverul MCP este un subproces al aplicației.
+
+### Uneltele serverului
+
+Sunt definite în [cvparser/mcp_server.py](cvparser/mcp_server.py). Serverul ține în memorie un singur CV, cel încărcat cu `load_cv`.
+
+| Unealtă | Ce întoarce |
+|---|---|
+| `load_cv(path)` | analizează fișierul și întoarce un rezumat al datelor extrase |
+| `get_cv_overview()` | numele, contactul și numărul de intrări din fiecare secțiune |
+| `get_cv_section(section)` | o secțiune în format JSON: `contact`, `summary`, `experience`, `education`, `languages`, `skills`, `certifications` |
+| `search_cv_text(query)` | rândurile din textul CV-ului care conțin cuvântul căutat, fără a ține cont de majuscule și diacritice |
+| `get_cv_text()` | textul citit din fișier (cel mult 6000 de caractere) |
+
+Descrierile uneltelor și mesajele lor sunt în engleză, fiindcă le citește modelul.
+
+### Cum răspunde chatul
+
+Logica este în [cvparser/chat.py](cvparser/chat.py):
+
+1. La deschiderea unui CV, aplicația apelează `load_cv`. Modelul primește doar privirea de ansamblu (`get_cv_overview`), nu și conținutul.
+2. Întrebarea ajunge la model împreună cu lista de unelte luată de la server. Modelul cere o unealtă, apelul este executat prin MCP, iar rezultatul se întoarce la model. Sunt permise cel mult 5 runde.
+3. Dacă modelul răspunde fără să ceară vreo unealtă, răspunsul lui nu este folosit: un al doilea apel, cu răspuns JSON impus de o schemă, alege unealta potrivită. Așa fiecare răspuns despre CV pornește de la date citite din el.
+4. Sub fiecare răspuns, pagina arată ce unelte au fost apelate, de exemplu `get_cv_section(education)`.
+
+Modelul se poate schimba cu variabila de mediu `CVPARSER_OLLAMA_MODEL` (trebuie să fie un model cu suport pentru unelte).
+
+### Serverul în alți clienți MCP
+
+Serverul poate fi folosit și din alte aplicații care înțeleg MCP (Claude Code, Claude Desktop). Exemplu de configurare:
+
+```json
+{
+  "mcpServers": {
+    "cvparser": {
+      "command": "/calea/catre/proiect/.venv/bin/python",
+      "args": ["/calea/catre/proiect/main.py", "--mcp"]
+    }
+  }
+}
+```
+
 ## Teste
 
 ```powershell
@@ -111,6 +171,8 @@ python -m pytest tests
 ```
 
 Testele din [tests/test_patterns.py](tests/test_patterns.py) verifică fiecare expresie pe cazurile-limită din tabel, atât potriviri corecte, cât și texte care nu trebuie să se potrivească, plus cele patru fișiere de exemplu.
+
+Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama.
 
 ## Structura proiectului
 
@@ -121,7 +183,10 @@ cvparser/
   readers.py            PDF / DOCX / HTML / TXT -> text
   extractor.py          text -> date structurate
   export.py             JSON, Markdown, text pentru terminal
+  mcp_server.py         serverul MCP (uneltele pentru model)
+  chat.py               conversația: model Ollama + client MCP
   gui.py                fereastra PySide6
+  chat_page.py          pagina Chat din fereastră
   theme.py              culori, foaie de stil, pictograme
 samples/                CV-uri de exemplu
 tests/                  teste pytest
@@ -136,3 +201,4 @@ tests/                  teste pytest
 - Funcția și angajatorul sunt deduse din poziția lor față de perioadă; la formate neobișnuite pot fi inversate.
 - Când numele și funcția sunt pe același rând („JORDAN LEE OPERATIONS ANALYST”) și nu există altă sursă, se iau primele două cuvinte ca nume.
 - Dacă PDF-ul amestecă ordinea coloanelor, unele rânduri pot ajunge în altă secțiune (de exemplu numele unei firme la competențe).
+- Chatul răspunde pe baza datelor extrase de parser, deci moștenește greșelile lui. Modelul `qwen3:1.7b` este mic: uneori alege altă secțiune decât cea potrivită, răspunde incomplet sau scrie stângaci în română. Uneltele apelate sunt afișate sub fiecare răspuns, ca răspunsul să poată fi verificat.

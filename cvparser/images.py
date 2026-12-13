@@ -22,19 +22,31 @@ MIN_RATIO, MAX_RATIO = 0.6, 1.7
 MIN_COLORS = 2000
 
 
+IMAGE_FORMATS = (".pdf", ".docx", ".html", ".htm")
+
+
+def pillow_installed() -> bool:
+    """Pillow citește imaginile; fără el nu putem găsi fotografia."""
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def find_photo(path: str | Path) -> bytes | None:
     """Întoarce fotografia (PNG/JPEG) sau None dacă CV-ul nu are una."""
     path = Path(path)
     ext = path.suffix.lower()
+    if ext not in IMAGE_FORMATS or not pillow_installed():
+        return None
     try:
         if ext == ".pdf":
             images = _pdf_images(path)
         elif ext == ".docx":
             images = _docx_images(path)
-        elif ext in (".html", ".htm"):
-            images = _html_images(path)
         else:
-            return None  # .txt, .md: fără imagini
+            images = _html_images(path)
     except Exception:  # o imagine stricată nu trebuie să oprească analiza CV-ului
         return None
 

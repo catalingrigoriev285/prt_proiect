@@ -10,14 +10,14 @@ LIGHT = {
     "bg": "#F3F5F9", "surface": "#FFFFFF", "hover": "#F1F5F9", "border": "#E2E8F0", "borderStrong": "#CBD5E1",
     "text": "#0F172A", "muted": "#64748B", "disabled": "#A8B3C4",
     "accent": "#4F46E5", "accentHover": "#4338CA", "accentPressed": "#3730A3", "accentText": "#4338CA",
-    "chipBg": "#EEF2FF", "chipText": "#3730A3", "scroll": "#CBD5E1",
+    "chipBg": "#EEF2FF", "chipText": "#3730A3", "scroll": "#CBD5E1", "danger": "#DC2626",
     "side": "#0F172A", "sideHover": "#1E293B", "sideText": "#CBD5E1", "sideMuted": "#7C8AA0",
 }
 DARK = {
     "bg": "#0B1120", "surface": "#131B2C", "hover": "#1C2638", "border": "#243044", "borderStrong": "#3A4A63",
     "text": "#E6EAF2", "muted": "#94A3B8", "disabled": "#55627A",
     "accent": "#6366F1", "accentHover": "#7477F5", "accentPressed": "#4F46E5", "accentText": "#A5B4FC",
-    "chipBg": "#262B55", "chipText": "#C7D2FE", "scroll": "#334155",
+    "chipBg": "#262B55", "chipText": "#C7D2FE", "scroll": "#334155", "danger": "#F87171",
     "side": "#070C18", "sideHover": "#151E30", "sideText": "#CBD5E1", "sideMuted": "#6B7A92",
 }
 THEMES = {"light": LIGHT, "dark": DARK}
@@ -129,6 +129,26 @@ QAbstractScrollArea::corner { background: transparent; border: none; }
 QSplitter::handle { background: transparent; }
 
 QMessageBox, QFileDialog { background: @surface; }
+
+#Bubble { border-radius: 12px; }
+#Bubble[role="user"] { background: @accent; }
+#Bubble[role="assistant"] { background: @surface; border: 1px solid @border; }
+#Bubble[role="error"] { background: @surface; border: 1px solid @danger; }
+#BubbleText[role="user"] { color: #FFFFFF; }
+#ToolNote { color: @accentText; font-size: 8.5pt; font-weight: 600; }
+QLineEdit#ChatInput {
+    background: @surface; color: @text; border: 1px solid @border; border-radius: 10px;
+    padding: 10px 12px; selection-background-color: @accent; selection-color: #FFFFFF;
+}
+QLineEdit#ChatInput:focus { border-color: @accent; }
+QLineEdit#ChatInput:disabled { color: @disabled; }
+QPushButton#Primary:disabled { background: @borderStrong; }
+QPushButton#Suggest {
+    background: @chipBg; color: @chipText; border: none; border-radius: 13px;
+    padding: 6px 12px; font-size: 9.5pt;
+}
+QPushButton#Suggest:hover { background: @accent; color: #FFFFFF; }
+QPushButton#Suggest:disabled { color: @disabled; }
 """
 
 
@@ -152,6 +172,8 @@ ICONS = {
     "moon": '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500'
            'M17.500 17.500 19 19M5 19l1.500-1.500M17.500 6.500 19 5"/>',
+    "chat": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+    "send": '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
     "file": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
 }
 

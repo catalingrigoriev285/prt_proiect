@@ -1,3 +1,6 @@
 PySide6>=6.8
-pypdf[image]>=5.0
+pypdf>=5.0
+Pillow>=10.0
 python-docx>=1.1
+mcp>=2.0
+ollama>=0.6

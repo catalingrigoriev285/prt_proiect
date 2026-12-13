@@ -37,8 +37,10 @@ from PySide6.QtWidgets import (
 )
 
 from . import theme as T
+from .chat_page import ChatPage
 from .export import LINK_LABELS, to_json, to_markdown
 from .extractor import Result, Span, parse_file
+from .images import IMAGE_FORMATS, pillow_installed
 from .patterns import PATTERNS
 from .readers import FILE_FILTER, ReaderError
 
@@ -658,7 +660,12 @@ class ParseWorker(QThread):
 # Fereastra principală
 # --------------------------------------------------------------------------- #
 class MainWindow(QMainWindow):
-    VIEWS = (("results", "Rezultate", "user"), ("regex", "Expresii regulate", "regex"), ("json", "JSON", "braces"))
+    VIEWS = (
+        ("results", "Rezultate", "user"),
+        ("regex", "Expresii regulate", "regex"),
+        ("json", "JSON", "braces"),
+        ("chat", "Chat", "chat"),
+    )
 
     def __init__(self):
         super().__init__()
@@ -689,7 +696,8 @@ class MainWindow(QMainWindow):
         self.results_page = ResultsPage()
         self.regex_page = RegexPage()
         self.json_page = JsonPage()
-        for page in (self.empty_page, self.results_page, self.regex_page, self.json_page):
+        self.chat_page = ChatPage()
+        for page in (self.empty_page, self.results_page, self.regex_page, self.json_page, self.chat_page):
             self.stack.addWidget(page)
         right.addWidget(self.stack, 1)
         right.addWidget(self._build_status())
@@ -790,6 +798,7 @@ class MainWindow(QMainWindow):
             button.setIcon(T.icon("download", tokens["text"], size=16))
         self.empty_page.apply_theme(self.theme)
         self.json_page.apply_theme(self.theme)
+        self.chat_page.apply_theme(self.theme)
         self.regex_page.apply_theme(self.theme)
         if self.result:
             self.results_page.show_result(self.result, self.theme)
@@ -806,6 +815,9 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.regex_page)
         elif not self.result:
             self.stack.setCurrentWidget(self.empty_page)
+        elif key == "chat":
+            self.stack.setCurrentWidget(self.chat_page)
+            self.chat_page.focus_input()
         else:
             self.stack.setCurrentWidget(self.results_page if key == "results" else self.json_page)
 
@@ -838,10 +850,16 @@ class MainWindow(QMainWindow):
         self.results_page.show_result(result, self.theme)
         self.regex_page.show_result(result, self.theme)
         self.json_page.show_result(result)
+        self.chat_page.set_cv(result.source)
         self.status.setText(
             f"{len(result.text):,} caractere  ·  {result.field_count} valori extrase  ·  "
             f"{len(result.spans)} potriviri  ·  {result.elapsed_ms:.0f} ms".replace(",", ".")
         )
+        if path.suffix.lower() in IMAGE_FORMATS and not pillow_installed():
+            self.status.setText(
+                "Fotografia nu poate fi citită: lipsește biblioteca Pillow. "
+                "Rulați: pip install -r requirements.txt"
+            )
         self._show_view(self.view)
 
     def _failed(self, message: str) -> None:
@@ -866,6 +884,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Exportul a eșuat", f"Fișierul nu a putut fi scris:\n{exc}")
             return
         self.status.setText(f"Exportat în {path}")
+
+    def closeEvent(self, event) -> None:
+        self.chat_page.shutdown()  # oprește modelul și serverul MCP
+        super().closeEvent(event)
 
     # -- drag & drop ---------------------------------------------------------- #
     def _dropped_path(self, event) -> str:
