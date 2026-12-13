@@ -47,7 +47,10 @@ python main.py samples\cv_andrei_popescu.txt    # pornește cu un CV deja deschi
 4. **JSON** arată rezultatul structurat, cu buton de copiere.
 5. **Exportă JSON** și **Exportă Markdown** salvează rezultatul într-un fișier.
 6. **Chat** răspunde la întrebări despre CV-ul deschis, cu un model care rulează local (vezi [Chat și server MCP](#chat-și-server-mcp)).
-7. Butonul din colțul stânga-jos comută între tema luminoasă și cea întunecată.
+7. **Setări** (stânga-jos) schimbă mărimea interfeței, între 90% și 200%, și tema. Mărimea se poate schimba și cu `Ctrl` `+` / `Ctrl` `-` / `Ctrl` `0` (pe Mac `⌘`). Schimbarea se vede imediat, iar fereastra crește dacă textul mai mare nu mai încape, fără să iasă de pe ecran. Alegerile rămân salvate la repornire.
+8. Butonul de sub **Setări** comută repede între tema luminoasă și cea întunecată.
+
+Mărimile textului sunt aceleași pe Windows și pe macOS: Qt socotește punctele tipografice la 96 de pixeli pe inch pe Windows și la 72 pe macOS, așa că pe Mac textul ieșea cu un sfert mai mic. Foaia de stil transformă acum punctele în pixeli ([theme.py](cvparser/theme.py)), iar 100% arată la fel pe ambele sisteme.
 
 ### Linia de comandă
 
@@ -187,6 +190,7 @@ cvparser/
   chat.py               conversația: model Ollama + client MCP
   gui.py                fereastra PySide6
   chat_page.py          pagina Chat din fereastră
+  settings_page.py      pagina Setări (mărimea interfeței, tema)
   theme.py              culori, foaie de stil, pictograme
 samples/                CV-uri de exemplu
 tests/                  teste pytest
