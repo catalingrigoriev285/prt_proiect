@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QByteArray, Qt
+import re
+
+from PySide6.QtCore import QByteArray, QSize, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
@@ -143,6 +145,13 @@ QLineEdit#ChatInput {
 QLineEdit#ChatInput:focus { border-color: @accent; }
 QLineEdit#ChatInput:disabled { color: @disabled; }
 QPushButton#Primary:disabled { background: @borderStrong; }
+#SettingTitle { font-size: 11pt; font-weight: 600; }
+QPushButton#Segment {
+    background: @surface; color: @text; border: 1px solid @border; border-radius: 8px;
+    padding: 7px 14px; font-weight: 500;
+}
+QPushButton#Segment:hover { background: @hover; border-color: @borderStrong; }
+QPushButton#Segment:checked { background: @accent; color: #FFFFFF; border-color: @accent; }
 QPushButton#Suggest {
     background: @chipBg; color: @chipText; border: none; border-radius: 13px;
     padding: 6px 12px; font-size: 9.5pt;
@@ -152,12 +161,54 @@ QPushButton#Suggest:disabled { color: @disabled; }
 """
 
 
+# --------------------------------------------------------------------------- #
+# Mărimea interfeței
+# --------------------------------------------------------------------------- #
+SCALES = (0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)  # variantele din Setări
+_scale = 1.0
+
+
+def set_scale(value: float) -> None:
+    global _scale
+    _scale = min(max(float(value), SCALES[0]), SCALES[-1])
+
+
+def get_scale() -> float:
+    return _scale
+
+
+def px(value: float) -> int:
+    """O dimensiune în pixeli, înmulțită cu mărimea aleasă în Setări."""
+    return round(value * _scale)
+
+
+def icon_size(value: int = 18) -> QSize:
+    return QSize(px(value), px(value))
+
+
+def _scale_qss(qss: str) -> str:
+    """Înmulțește mărimile din foaia de stil cu mărimea interfeței și transformă punctele în pixeli.
+
+    Punctele tipografice depind de sistem: Windows socotește 96 de pixeli pe inch, macOS 72, deci
+    pe Mac același „10pt” iese cu un sfert mai mic. Mărimile textului sunt scrise în pt așa cum arată
+    pe Windows și devin aici pixeli, ca textul să aibă aceeași mărime pe orice sistem.
+    """
+
+    def convert(match: re.Match) -> str:
+        value, unit = float(match[1]), match[2]
+        if unit == "pt":
+            return f"{round(value * 96 / 72 * _scale)}px"
+        return f"{value:g}px" if value <= 1 else f"{px(value)}px"  # liniile de 1px rămân subțiri
+
+    return re.sub(r"(\d+(?:\.\d+)?)(pt|px)\b", convert, qss)
+
+
 def stylesheet(theme: str) -> str:
     qss = QSS
     # cheile lungi întâi, ca „@accentHover” să nu fie înlocuit de „@accent”
     for key, value in sorted(THEMES[theme].items(), key=lambda kv: -len(kv[0])):
         qss = qss.replace("@" + key, value)
-    return qss
+    return _scale_qss(qss)
 
 
 # Pictograme (viewBox 24x24, doar contur).
@@ -173,12 +224,21 @@ ICONS = {
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500'
            'M17.500 17.500 19 19M5 19l1.500-1.500M17.500 6.500 19 5"/>',
     "chat": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+    "settings": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.700 1.700 0 0 0 .3 1.800l.1.100a2 2 0 1 1-2.800 '
+                '2.800l-.1-.1a1.700 1.700 0 0 0-1.800-.3 1.700 1.700 0 0 0-1 1.500V21a2 2 0 1 1-4 0v-.1a1.700 1.700 0 0 0-1.100-1.500 '
+                '1.700 1.700 0 0 0-1.800.3l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 '
+                '2 0 1 1 0-4h.1a1.700 1.700 0 0 0 1.500-1.100 1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.700 1.700 '
+                '0 0 0 1.800.3H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 1 1.500 1.700 1.700 0 0 0 1.800-.3l.1-.1a2 '
+                '2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.3 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 '
+                '0-1.500 1z"/>',
     "send": '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
     "file": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
 }
 
 
 def pixmap(name: str, color: str, size: int = 18) -> QPixmap:
+    """Pictograma desenată la ``size`` pixeli, înmulțit cu mărimea interfeței."""
+    size = px(size)
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
         f'stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>'

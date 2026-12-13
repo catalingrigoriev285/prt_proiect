@@ -1,0 +1,47 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+A university project ("Programarea translatoarelor", theme 5; brief in `specs/Proiect_PrT.md`) that parses CVs (PDF, DOCX, HTML, TXT/MD) and extracts author info **using regular expressions from the stdlib `re` module**. This constraint is the point of the assignment: extraction and HTML cleanup must stay regex-based. Do not add an HTML parser (BeautifulSoup, lxml) or NLP library. Edge-case handling in the regexes earns bonus points.
+
+The code comments, docstrings, UI strings, CLI help and README are in **Romanian**. Keep new ones in Romanian. The one exception is the MCP tool descriptions and messages in `cvparser/mcp_server.py` and the prompts in `cvparser/chat.py`: those are in English because the LLM reads them.
+
+## Commands
+
+A `.venv` already exists (Python 3.10+ required; `pytest` is installed there but is not in `requirements.txt`).
+
+```bash
+source .venv/bin/activate
+pip install -r requirements.txt
+
+python -m pytest tests                                  # all tests (fast, <1s)
+python -m pytest tests/test_patterns.py -k phone        # one group
+python -m pytest "tests/test_patterns.py::test_email"   # one test
+
+python main.py [file]                         # PySide6 GUI
+python main.py --cli samples/resume_01.pdf    # text summary; add --json / --markdown / --patterns / -o FILE
+python main.py --cli FILE --chat              # terminal chat (needs Ollama + `ollama pull qwen3:1.7b`)
+python main.py --mcp                          # MCP server on stdio
+```
+
+There is no linter or build step configured. `tests/test_mcp.py` replaces Ollama with a fake model, so the suite does not need Ollama running.
+
+## Architecture
+
+Pipeline: `readers.read_file` → `extractor.normalize` → `Extractor.run` → `Result`. The public entry points are `parse_file` and `parse_text` (re-exported from `cvparser/__init__.py`).
+
+- **`patterns.py`**: every regex in the project. Each one is built from small commented fragments (`UP`/`LOW` letter classes with Romanian diacritics, `SEP`, `DATE`, `MONTH`…), and vocabulary lists are joined with `any_of()`. At the bottom, `PATTERNS` (a list of `PatternInfo`: key, title, description, regex, color `field`) is the registry the GUI's regex page and `--patterns` iterate over; `PATTERN_BY_KEY` looks them up by key.
+- **`readers.py`**: converts a file to plain text. DOCX tables are read in document order with cells joined by tabs, which is what makes Europass `label<TAB>value` rows work. HTML is stripped with the `HTML_*` regexes. It raises `ReaderError`.
+- **`extractor.py`**: the `CVData` dataclasses and the `Extractor`. `SECTION`/`SECTION_SPACED` split the text into `Section`s (the text before the first heading is the header). Contacts are searched in the whole text and the name in the header; the other fields are searched inside their own sections. Every regex hit is recorded with `_mark(key, start, end)` as a `Span`. The GUI uses these spans for highlighting and for per-pattern counts, so a new match must be marked or it will not appear in the UI. `fold()` strips diacritics and case for comparisons.
+- **`images.py`**: an optional photo heuristic (≥100 px, almost square, ≥2000 colors). It degrades gracefully when Pillow is missing.
+- **`export.py`**: `to_text` / `to_json` / `to_markdown` from `CVData`.
+- **`gui.py` + `theme.py`**: PySide6. Parsing runs in `ParseWorker(QThread)`. The highlight colors come from `theme.FIELDS`, keyed by `PatternInfo.field`, so a new pattern needs a field that exists there. Qt positions are UTF-16 units while `Span` offsets are Python character offsets; convert them with `utf16_map`.
+- **Chat (`chat.py`, `chat_page.py`, `mcp_server.py`)**: `ChatSession` starts `python -m cvparser.mcp_server` as a stdio subprocess (an MCP client) and talks to Ollama (`CVPARSER_OLLAMA_MODEL`, default `qwen3:1.7b`). The server keeps one CV in module-global `_current`, which tests reset through monkeypatch. The model gets only the overview up front and must call tools to read data, with at most 5 rounds. If it answers without calling a tool, a second call with a JSON-schema-constrained output forces a tool choice. `load_cv` is hidden from the model. In the GUI, `ChatWorker(QThread)` runs its own asyncio loop.
+
+## Conventions when changing regexes
+
+- Add a parametrized case to `tests/test_patterns.py` for each edge case: both what must match and what must not (for example, year ranges are not phone numbers, "German" does not match inside "Germany", "Java" does not match inside "JavaScript").
+- Run the whole suite after changing a regex: `tests/test_patterns.py` also checks the expected fields extracted from the samples in `samples/`, and at least one test loops over every sample file. The README's table of samples lists the layout quirk each file exercises.
+- The README's regex table (`## Expresiile regulate`) documents each pattern and the edge cases it handles. Update it when you change a pattern's behaviour.

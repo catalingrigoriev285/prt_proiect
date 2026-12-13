@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import threading
 
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -224,8 +224,9 @@ class ChatPage(QWidget):
     def apply_theme(self, theme: str) -> None:
         tokens = T.THEMES[theme]
         self.send_button.setIcon(T.icon("send", "#FFFFFF", size=16))
-        self.send_button.setIconSize(QSize(16, 16))
+        self.send_button.setIconSize(T.icon_size(16))
         self.new_button.setIcon(T.icon("chat", tokens["text"], size=16))
+        self.new_button.setIconSize(T.icon_size(16))
 
     def set_cv(self, path: str) -> None:
         """Un CV nou a fost deschis: conversația începe de la zero."""

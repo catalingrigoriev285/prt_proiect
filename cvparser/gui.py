@@ -8,8 +8,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QThread, Signal
 from PySide6.QtGui import (
-    QColor, QFont, QFontDatabase, QGuiApplication, QPainter, QPainterPath, QPixmap, QTextCharFormat,
-    QTextCursor,
+    QColor, QFont, QFontDatabase, QGuiApplication, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut,
+    QTextCharFormat, QTextCursor,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -43,6 +43,7 @@ from .extractor import Result, Span, parse_file
 from .images import IMAGE_FORMATS, pillow_installed
 from .patterns import PATTERNS
 from .readers import FILE_FILTER, ReaderError
+from .settings_page import SettingsPage, save, saved_scale, saved_theme
 
 APP_NAME = "CV Parser"
 
@@ -266,8 +267,6 @@ class EmptyPage(QWidget):
         outer.setContentsMargins(40, 40, 40, 40)
         self.zone = QFrame()
         self.zone.setObjectName("DropZone")
-        self.zone.setMaximumSize(620, 380)
-        self.zone.setMinimumHeight(300)
         box = QVBoxLayout(self.zone)
         box.setContentsMargins(40, 40, 40, 40)
         box.setSpacing(10)
@@ -299,6 +298,9 @@ class EmptyPage(QWidget):
     def apply_theme(self, theme: str) -> None:
         self.icon.setPixmap(T.pixmap("file", T.THEMES[theme]["accent"], 44))
         self.button.setIcon(T.icon("folder", "#FFFFFF"))
+        self.button.setIconSize(T.icon_size(18))
+        self.zone.setMaximumSize(T.px(620), T.px(380))
+        self.zone.setMinimumHeight(T.px(300))
 
     def set_active(self, active: bool) -> None:
         self.zone.setProperty("active", "true" if active else "false")
@@ -403,13 +405,13 @@ class ResultsPage(QWidget):
         top = QHBoxLayout()
         top.setSpacing(16)
         initials = "".join(part[0] for part in data.name.replace("-", " ").split()[:2]).upper() or "?"
-        photo = round_photo(result.photo, 60) if result.photo else None
+        photo = round_photo(result.photo, T.px(60)) if result.photo else None
         if photo:
             avatar = QLabel()
             avatar.setPixmap(photo)
         else:
             avatar = label(initials, "Avatar")
-        avatar.setFixedSize(60, 60)
+        avatar.setFixedSize(T.px(60), T.px(60))
         avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         top.addWidget(avatar, 0, Qt.AlignmentFlag.AlignTop)
         column = QVBoxLayout()
@@ -458,7 +460,7 @@ class ResultsPage(QWidget):
             box.setContentsMargins(16, 12, 16, 12)
             box.setSpacing(0)
             box.addWidget(label(str(value), "StatValue"))
-            box.addWidget(label(name, "StatLabel"))
+            box.addWidget(label(name, "StatLabel", wrap=True))  # la mărimi mari, eticheta trece pe două rânduri
             row.addWidget(tile, 1)
         return row
 
@@ -466,7 +468,7 @@ class ResultsPage(QWidget):
         row = QHBoxLayout()
         row.setSpacing(16)
         when = label(period or "—", "Period", wrap=True)
-        when.setFixedWidth(150)
+        when.setFixedWidth(T.px(150))
         row.addWidget(when, 0, Qt.AlignmentFlag.AlignTop)
         column = QVBoxLayout()
         column.setSpacing(3)
@@ -518,7 +520,6 @@ class RegexPage(QWidget):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.verticalHeader().setDefaultSectionSize(36)
         for row, info in enumerate(PATTERNS):
             self.table.setItem(row, 0, QTableWidgetItem(str(row + 1)))
             self.table.setItem(row, 1, QTableWidgetItem(info.title))
@@ -562,6 +563,7 @@ class RegexPage(QWidget):
         self._selected()
 
     def apply_theme(self, theme: str) -> None:
+        self.table.verticalHeader().setDefaultSectionSize(T.px(36))
         self.theme = theme
         self._paint_rows()
         self._selected()
@@ -630,6 +632,7 @@ class JsonPage(QWidget):
 
     def apply_theme(self, theme: str) -> None:
         self.copy.setIcon(T.icon("copy", T.THEMES[theme]["text"], size=16))
+        self.copy.setIconSize(T.icon_size(16))
 
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(self.view.toPlainText())
@@ -673,7 +676,8 @@ class MainWindow(QMainWindow):
         self.resize(1320, 820)
         self.setMinimumSize(1040, 640)
         self.setAcceptDrops(True)
-        self.theme = "light"
+        self.theme = saved_theme()
+        T.set_scale(saved_scale())
         self.result: Result | None = None
         self.worker: ParseWorker | None = None
         self.view = "results"
@@ -697,20 +701,31 @@ class MainWindow(QMainWindow):
         self.regex_page = RegexPage()
         self.json_page = JsonPage()
         self.chat_page = ChatPage()
-        for page in (self.empty_page, self.results_page, self.regex_page, self.json_page, self.chat_page):
+        self.settings_page = SettingsPage()
+        self.settings_page.scale_changed.connect(self.set_scale)
+        self.settings_page.theme_changed.connect(self.set_theme)
+        pages = (self.empty_page, self.results_page, self.regex_page, self.json_page, self.chat_page, self.settings_page)
+        for page in pages:
             self.stack.addWidget(page)
         right.addWidget(self.stack, 1)
         right.addWidget(self._build_status())
         outer.addLayout(right, 1)
 
+        # Mărirea și micșorarea interfeței, ca în browser (⌘+ / ⌘− / ⌘0 pe Mac).
+        for keys, step in (((QKeySequence.StandardKey.ZoomIn, "Ctrl+="), 1), ((QKeySequence.StandardKey.ZoomOut,), -1),
+                           (("Ctrl+0",), 0)):
+            for key in keys:
+                QShortcut(QKeySequence(key), self, activated=lambda s=step: self.zoom(s))
+
         self.apply_theme()
         self._show_view("results")
+        self._fit_to_content()
 
     # -- construcție ---------------------------------------------------------- #
     def _build_sidebar(self) -> QFrame:
         side = QFrame()
         side.setObjectName("Sidebar")
-        side.setFixedWidth(232)
+        self.sidebar = side
         box = QVBoxLayout(side)
         box.setContentsMargins(16, 22, 16, 16)
         box.setSpacing(4)
@@ -727,16 +742,23 @@ class MainWindow(QMainWindow):
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setIcon(T.icon(icon_name, T.LIGHT["sideText"], "#FFFFFF"))
-            button.setIconSize(QSize(18, 18))
             button.clicked.connect(lambda _checked=False, k=key: self._show_view(k))
             self.nav.addButton(button)
             self.nav_buttons[key] = button
             box.addWidget(button)
         box.addStretch(1)
+        settings_button = QPushButton("  Setări")
+        settings_button.setObjectName("Nav")
+        settings_button.setCheckable(True)
+        settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        settings_button.setIcon(T.icon("settings", T.LIGHT["sideText"], "#FFFFFF"))
+        settings_button.clicked.connect(lambda: self._show_view("settings"))
+        self.nav.addButton(settings_button)
+        self.nav_buttons["settings"] = settings_button
+        box.addWidget(settings_button)
         self.theme_button = QPushButton()
         self.theme_button.setObjectName("Nav")
         self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.theme_button.setIconSize(QSize(18, 18))
         self.theme_button.clicked.connect(self.toggle_theme)
         box.addWidget(self.theme_button)
         return side
@@ -744,7 +766,7 @@ class MainWindow(QMainWindow):
     def _build_header(self) -> QFrame:
         header = QFrame()
         header.setObjectName("Header")
-        header.setFixedHeight(72)
+        self.header = header
         row = QHBoxLayout(header)
         row.setContentsMargins(24, 0, 20, 0)
         row.setSpacing(10)
@@ -778,7 +800,7 @@ class MainWindow(QMainWindow):
     def _build_status(self) -> QFrame:
         bar = QFrame()
         bar.setObjectName("StatusBar")
-        bar.setFixedHeight(32)
+        self.status_bar = bar
         row = QHBoxLayout(bar)
         row.setContentsMargins(24, 0, 20, 0)
         self.status = QLabel("Gata")
@@ -796,6 +818,18 @@ class MainWindow(QMainWindow):
         self.open_button.setIcon(T.icon("folder", "#FFFFFF"))
         for button in (self.json_button, self.md_button):
             button.setIcon(T.icon("download", tokens["text"], size=16))
+            button.setIconSize(T.icon_size(16))
+        self.open_button.setIconSize(T.icon_size(18))
+        # Pictogramele din meniu sunt desenate din nou, la mărimea curentă.
+        icons = {key: name for key, _title, name in self.VIEWS} | {"settings": "settings"}
+        for key, button in self.nav_buttons.items():
+            button.setIcon(T.icon(icons[key], T.LIGHT["sideText"], "#FFFFFF"))
+            button.setIconSize(T.icon_size(18))
+        self.theme_button.setIconSize(T.icon_size(18))
+        self.sidebar.setFixedWidth(T.px(232))
+        self.header.setFixedHeight(T.px(72))
+        self.status_bar.setFixedHeight(T.px(32))
+        self.settings_page.show_values(T.get_scale(), self.theme)
         self.empty_page.apply_theme(self.theme)
         self.json_page.apply_theme(self.theme)
         self.chat_page.apply_theme(self.theme)
@@ -804,8 +838,48 @@ class MainWindow(QMainWindow):
             self.results_page.show_result(self.result, self.theme)
 
     def toggle_theme(self) -> None:
-        self.theme = "light" if self.theme == "dark" else "dark"
+        self.set_theme("light" if self.theme == "dark" else "dark")
+
+    def set_theme(self, theme: str) -> None:
+        self.theme = theme
+        save("ui/theme", theme)
         self.apply_theme()
+
+    # -- mărimea interfeței --------------------------------------------------- #
+    def set_scale(self, scale: float) -> None:
+        T.set_scale(scale)
+        save("ui/scale", T.get_scale())
+        self.apply_theme()
+        self._fit_to_content()
+        self.status.setText(f"Mărimea interfeței: {round(T.get_scale() * 100)}%")
+
+    def _fit_to_content(self) -> None:
+        """La mărimi mari, fereastra crește cât are nevoie conținutul, fără să iasă de pe ecran."""
+        if self.isMaximized() or self.isFullScreen():
+            return
+        QApplication.processEvents()  # dimensiunile minime se recalculează după noua foaie de stil
+        needed = self.centralWidget().minimumSizeHint()
+        screen = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        # Doar crește, și doar până la marginile ecranului.
+        width = max(self.width(), min(needed.width(), screen.width()))
+        height = max(self.height(), min(needed.height(), screen.height()))
+        if (width, height) == (self.width(), self.height()):
+            return
+        self.resize(width, height)
+        frame = self.frameGeometry()
+        frame.moveLeft(max(screen.left(), min(frame.left(), screen.right() - frame.width() + 1)))
+        frame.moveTop(max(screen.top(), min(frame.top(), screen.bottom() - frame.height() + 1)))
+        self.move(frame.topLeft())
+
+    def zoom(self, step: int) -> None:
+        """Trece la mărimea următoare (1), la cea anterioară (-1) sau revine la 100% (0)."""
+        if step == 0:
+            self.set_scale(1.0)
+            return
+        current = min(range(len(T.SCALES)), key=lambda i: abs(T.SCALES[i] - T.get_scale()))
+        target = min(max(current + step, 0), len(T.SCALES) - 1)
+        if target != current:
+            self.set_scale(T.SCALES[target])
 
     # -- navigare ------------------------------------------------------------- #
     def _show_view(self, key: str) -> None:
@@ -813,6 +887,8 @@ class MainWindow(QMainWindow):
         self.nav_buttons[key].setChecked(True)
         if key == "regex":
             self.stack.setCurrentWidget(self.regex_page)
+        elif key == "settings":
+            self.stack.setCurrentWidget(self.settings_page)
         elif not self.result:
             self.stack.setCurrentWidget(self.empty_page)
         elif key == "chat":
