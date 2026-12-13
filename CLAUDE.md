@@ -23,6 +23,7 @@ python -m pytest "tests/test_patterns.py::test_email"   # one test
 python main.py [file]                         # PySide6 GUI
 python main.py --cli samples/resume_01.pdf    # text summary; add --json / --markdown / --patterns / -o FILE
 python main.py --cli FILE --chat              # terminal chat (needs Ollama + `ollama pull qwen3:1.7b`)
+python main.py --compare A.pdf B.docx [--criteria "Python developer"]   # compare CVs (needs Ollama for the verdict)
 python main.py --mcp                          # MCP server on stdio
 ```
 
@@ -40,6 +41,7 @@ Pipeline: `readers.read_file` → `extractor.normalize` → `Extractor.run` → 
 - **`gui.py` + `theme.py`**: PySide6. Parsing runs in `ParseWorker(QThread)`. The highlight colors come from `theme.FIELDS`, keyed by `PatternInfo.field`, so a new pattern needs a field that exists there. Qt positions are UTF-16 units while `Span` offsets are Python character offsets; convert them with `utf16_map`.
 - **Interface size (`settings_page.py`, `theme.py`)**: the Settings page picks a scale from `theme.SCALES`, saved with `QSettings`. `theme.stylesheet()` multiplies every `px` value by the scale and converts `pt` to px at 96 dpi (on macOS Qt counts 72 dpi per point, so pt text came out a quarter smaller). Fixed sizes in Python code must go through `T.px()` / `T.icon_size()` and be (re)applied in an `apply_theme` method, which runs again on every scale change; otherwise they do not grow.
 - **Chat (`chat.py`, `chat_page.py`, `mcp_server.py`)**: `ChatSession` starts `python -m cvparser.mcp_server` as a stdio subprocess (an MCP client) and talks to Ollama (`CVPARSER_OLLAMA_MODEL`, default `qwen3:1.7b`). The server keeps one CV in module-global `_current`, which tests reset through monkeypatch. The model gets only the overview up front and must call tools to read data, with at most 5 rounds. If it answers without calling a tool, a second call with a JSON-schema-constrained output forces a tool choice. `load_cv` is hidden from the model. In the GUI, `ChatWorker(QThread)` runs its own asyncio loop.
+- **Comparison (`compare.py`, `compare_page.py`)**: compares 2 to 6 CVs. All numbers (`build_stats`, `leaders`, `standing`, the requirement-keyword match in `keyword_hits`) are computed in Python from `CVData` and the timeline; the model never computes or compares numbers. `compare()` calls Ollama directly (no MCP, because the server holds a single CV): one schema-constrained call per CV (strengths, weaknesses, a 1 to 10 score), then `rank()` orders the candidates by score with computed tie-breakers, then one call explains the winner. Each CV gets its own call because the small model mixes candidates up when it sees them together. The JSON keys are Romanian (`puncte_forte`, `nota`, `motivare`) on purpose: that keeps the model answering in Romanian. `tests/test_compare.py` uses a fake model. `compare_page.py` imports `round_photo` from `gui.py` inside a method, because `gui.py` imports the page.
 
 ## Conventions when changing regexes
 

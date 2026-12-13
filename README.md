@@ -48,8 +48,9 @@ python main.py samples\cv_andrei_popescu.txt    # pornește cu un CV deja deschi
 5. **JSON** arată rezultatul structurat, cu buton de copiere.
 6. **Exportă JSON** și **Exportă Markdown** salvează rezultatul într-un fișier.
 7. **Chat** răspunde la întrebări despre CV-ul deschis, cu un model care rulează local (vezi [Chat și server MCP](#chat-și-server-mcp)).
-8. **Setări** (stânga-jos) schimbă mărimea interfeței, între 90% și 200%, și tema. Mărimea se poate schimba și cu `Ctrl` `+` / `Ctrl` `-` / `Ctrl` `0` (pe Mac `⌘`). Schimbarea se vede imediat, iar fereastra crește dacă textul mai mare nu mai încape, fără să iasă de pe ecran. Alegerile rămân salvate la repornire.
-9. Butonul de sub **Setări** comută repede între tema luminoasă și cea întunecată.
+8. **Comparare** pune alături între 2 și 6 CV-uri: un tabel cu statistici și recomandarea modelului local (vezi [Compararea CV-urilor](#compararea-cv-urilor)).
+9. **Setări** (stânga-jos) schimbă mărimea interfeței, între 90% și 200%, și tema. Mărimea se poate schimba și cu `Ctrl` `+` / `Ctrl` `-` / `Ctrl` `0` (pe Mac `⌘`). Schimbarea se vede imediat, iar fereastra crește dacă textul mai mare nu mai încape, fără să iasă de pe ecran. Alegerile rămân salvate la repornire.
+10. Butonul de sub **Setări** comută repede între tema luminoasă și cea întunecată.
 
 Mărimile textului sunt aceleași pe Windows și pe macOS: Qt socotește punctele tipografice la 96 de pixeli pe inch pe Windows și la 72 pe macOS, așa că pe Mac textul ieșea cu un sfert mai mic. Foaia de stil transformă acum punctele în pixeli ([theme.py](cvparser/theme.py)), iar 100% arată la fel pe ambele sisteme.
 
@@ -62,6 +63,8 @@ python main.py --cli CV.docx --markdown -o cv.md  # Markdown, scris în fișier
 python main.py --cli CV.html --patterns           # adaugă numărul de potriviri pe expresie
 python main.py --cli CV.pdf --timeline            # adaugă cronologia: experiență totală, pauze, suprapuneri
 python main.py --cli CV.pdf --chat                # întrebări despre CV, în terminal
+python main.py --compare CV1.pdf CV2.docx CV3.html   # compară CV-urile: statistici și verdictul modelului
+python main.py --compare CV1.pdf CV2.docx --criteria "Programator Python cu Docker"
 python main.py --mcp                              # server MCP pe stdin/stdout
 ```
 
@@ -209,6 +212,18 @@ Serverul poate fi folosit și din alte aplicații care înțeleg MCP (Claude Cod
 }
 ```
 
+## Compararea CV-urilor
+
+Pagina **Comparare** (sau `python main.py --compare`) primește între 2 și 6 CV-uri și, opțional, postul sau cerința după care sunt judecate. Fișierele se aleg cu **Adaugă CV-uri** ori se trag peste fereastră. Rezultatul are trei părți:
+
+- **Statistici**, calculate din datele extrase cu expresii regulate, fără model: experiența totală (din cronologie), numărul de locuri de muncă, cel mai înalt nivel de studii, limbile străine, competențele, certificările, pauzele în carieră. Valoarea cea mai bună de pe fiecare rând este evidențiată. O valoare care nu se poate afla din CV apare ca „necunoscută”, nu ca zero.
+- **Cuvinte din cerință găsite în CV**, când există o cerință: cuvintele ei (fără cele de legătură) sunt căutate în textul fiecărui CV cu o expresie regulată care cere cuvântul întreg, deci „Java” nu se potrivește în „JavaScript”, nici „C” în „C++”. Căutarea este literală: „distribuite” nu se potrivește cu „distributed”.
+- **Verdictul modelului** (Ollama, același model ca la chat): candidatul recomandat, motivarea, clasamentul și, pentru fiecare candidat, puncte forte, puncte slabe și o notă de la 1 la 10.
+
+Modelul nu face calcule. Primește pentru fiecare CV faptele gata calculate și comparația cu ceilalți candidați („are mai puțină experiență decât X”) și răspunde într-un JSON impus de schemă. Fiecare CV este analizat într-o cerere separată: un model mic care vede toate CV-urile deodată atribuie unui candidat competențele altuia. Clasamentul urmează nota dată de model; la note egale decid potrivirea cu cerința și numărul de indicatori la care candidatul este cel mai bun. La sfârșit modelul motivează alegerea primului candidat.
+
+Verdictul este opinia unui model de limbaj mic și poate greși, mai ales în formulări; cifrele din tabel nu depind de el. Un model mai mare dă texte mai bune: `CVPARSER_OLLAMA_MODEL` alege modelul, ca la chat. Dacă Ollama nu rulează, tabelul apare oricum, cu un mesaj de eroare în locul verdictului. O comparație durează câteva secunde pentru fiecare CV.
+
 ## Teste
 
 ```powershell
@@ -220,7 +235,7 @@ Testele din [tests/test_patterns.py](tests/test_patterns.py) verifică fiecare e
 
 Testele din [tests/test_regex_ast.py](tests/test_regex_ast.py) verifică translatorul de expresii: atomii pentru cazuri dificile, reconstruirea exactă a fiecărei expresii din arbore, erorile cu poziție și diagrama fiecărei expresii. Testele din [tests/test_timeline.py](tests/test_timeline.py) verifică citirea perioadelor, experiența totală, pauzele și suprapunerile, inclusiv cazurile cu ani fără lună.
 
-Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama.
+Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama. La fel lucrează [tests/test_compare.py](tests/test_compare.py), care verifică statisticile comparației, căutarea cuvintelor din cerință, ce primește modelul și cum rezultă clasamentul.
 
 ## Structura proiectului
 
@@ -238,6 +253,8 @@ cvparser/
   chat.py               conversația: model Ollama + client MCP
   gui.py                fereastra PySide6
   chat_page.py          pagina Chat din fereastră
+  compare.py            compararea CV-urilor: statistici + verdictul modelului
+  compare_page.py       pagina Comparare din fereastră
   settings_page.py      pagina Setări (mărimea interfeței, tema)
   timeline_page.py      pagina Cronologie (grafic Gantt)
   theme.py              culori, foaie de stil, pictograme
