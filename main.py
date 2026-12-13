@@ -10,6 +10,8 @@ Fără argumente pornește interfața grafică. Cu ``--cli`` afișează rezultat
     python main.py --cli CV.pdf --markdown -o rezultat.md
     python main.py --cli CV.pdf --timeline      # cronologia: experiență totală, pauze, suprapuneri
     python main.py --cli CV.pdf --chat          # întrebări despre CV, cu modelul local Ollama
+    python main.py --compare CV1.pdf CV2.docx   # compară mai multe CV-uri, cu verdictul modelului local
+    python main.py --compare CV1.pdf CV2.docx --criteria "Programator Python"
     python main.py --mcp                        # server MCP pe stdin/stdout
 """
 
@@ -33,6 +35,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeline", action="store_true", help="(cu --cli) adaugă cronologia: experiență totală, pauze, suprapuneri")
     parser.add_argument("-o", "--output", help="(cu --cli) scrie rezultatul în fișier")
     parser.add_argument("--chat", action="store_true", help="(cu --cli) chat despre CV, cu modelul local Ollama")
+    parser.add_argument("--compare", nargs="+", metavar="FIȘIER",
+                        help="compară mai multe CV-uri: statistici și verdictul modelului local Ollama")
+    parser.add_argument("--criteria", default="", metavar="TEXT",
+                        help="(cu --compare) postul sau cerința după care sunt judecate CV-urile")
     parser.add_argument("--mcp", action="store_true", help="pornește serverul MCP (stdin/stdout)")
     args = parser.parse_args(argv)
 
@@ -41,6 +47,17 @@ def main(argv: list[str] | None = None) -> int:
 
         serve()
         return 0
+
+    if args.compare:
+        import asyncio
+
+        from cvparser.compare import run_cli as compare_cli
+
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
+        return asyncio.run(compare_cli(args.compare, args.criteria))
+    if args.criteria:
+        parser.error("--criteria se folosește împreună cu --compare")
 
     if not args.cli:
         if args.json or args.markdown or args.patterns or args.timeline or args.output or args.chat:

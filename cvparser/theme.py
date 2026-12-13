@@ -158,6 +158,12 @@ QPushButton#Suggest {
 }
 QPushButton#Suggest:hover { background: @accent; color: #FFFFFF; }
 QPushButton#Suggest:disabled { color: @disabled; }
+#Winner { font-size: 17pt; font-weight: 700; color: @accentText; }
+#Card[winner="true"] { border: 2px solid @accent; }
+#Best { color: @accentText; font-weight: 700; }
+#ErrorText { color: @danger; }
+#Place { background: @accent; color: #FFFFFF; border-radius: 9px; padding: 2px 8px; font-size: 8.5pt; font-weight: 700; }
+#SmallAvatar { background: @accent; color: #FFFFFF; border-radius: 22px; font-size: 12pt; font-weight: 700; }
 """
 
 
@@ -236,6 +242,9 @@ ICONS = {
     "zoomout": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.300-4.300M8 11h6"/>',
     "fit": '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     "send": '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
+    "compare": '<path d="M12 3v18M7 21h10M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>'
+               '<path d="M2 16l3-8 3 8a5 5 0 0 1-6 0zM16 16l3-8 3 8a5 5 0 0 1-6 0z"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
     "file": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
 }
 

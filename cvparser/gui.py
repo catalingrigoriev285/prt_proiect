@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 from . import regex_ast as R
 from . import theme as T
 from .chat_page import ChatPage
+from .compare_page import ComparePage
 from .export import LINK_LABELS, to_json, to_markdown
 from .extractor import Result, Span, parse_file
 from .images import IMAGE_FORMATS, pillow_installed
@@ -797,6 +798,7 @@ class MainWindow(QMainWindow):
         ("timeline", "Cronologie", "timeline"),
         ("json", "JSON", "braces"),
         ("chat", "Chat", "chat"),
+        ("compare", "Comparare", "compare"),
     )
 
     def __init__(self):
@@ -831,11 +833,12 @@ class MainWindow(QMainWindow):
         self.json_page = JsonPage()
         self.timeline_page = TimelinePage()
         self.chat_page = ChatPage()
+        self.compare_page = ComparePage()
         self.settings_page = SettingsPage()
         self.settings_page.scale_changed.connect(self.set_scale)
         self.settings_page.theme_changed.connect(self.set_theme)
         pages = (self.empty_page, self.results_page, self.regex_page, self.timeline_page, self.json_page,
-                 self.chat_page, self.settings_page)
+                 self.chat_page, self.compare_page, self.settings_page)
         for page in pages:
             self.stack.addWidget(page)
         right.addWidget(self.stack, 1)
@@ -964,6 +967,7 @@ class MainWindow(QMainWindow):
         self.empty_page.apply_theme(self.theme)
         self.json_page.apply_theme(self.theme)
         self.chat_page.apply_theme(self.theme)
+        self.compare_page.apply_theme(self.theme)
         self.regex_page.apply_theme(self.theme)
         self.timeline_page.apply_theme(self.theme)
         if self.result:
@@ -1021,6 +1025,8 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.regex_page)
         elif key == "settings":
             self.stack.setCurrentWidget(self.settings_page)
+        elif key == "compare":  # are propriile fișiere, nu depinde de CV-ul deschis
+            self.stack.setCurrentWidget(self.compare_page)
         elif not self.result:
             self.stack.setCurrentWidget(self.empty_page)
         elif key == "chat":
@@ -1098,12 +1104,16 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self.chat_page.shutdown()  # oprește modelul și serverul MCP
+        self.compare_page.shutdown()
         super().closeEvent(event)
 
     # -- drag & drop ---------------------------------------------------------- #
-    def _dropped_path(self, event) -> str:
+    def _dropped_paths(self, event) -> list[str]:
         urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
-        return urls[0].toLocalFile() if urls and urls[0].isLocalFile() else ""
+        return [url.toLocalFile() for url in urls if url.isLocalFile()]
+
+    def _dropped_path(self, event) -> str:
+        return next(iter(self._dropped_paths(event)), "")
 
     def dragEnterEvent(self, event) -> None:
         if self._dropped_path(event):
@@ -1116,7 +1126,10 @@ class MainWindow(QMainWindow):
     def dropEvent(self, event) -> None:
         self.empty_page.set_active(False)
         path = self._dropped_path(event)
-        if path:
+        if path and self.view == "compare":  # pe pagina „Comparare” fișierele se adaugă la listă, toate
+            event.acceptProposedAction()
+            self.compare_page.add_files(self._dropped_paths(event))
+        elif path:
             event.acceptProposedAction()
             self.load_file(path)
 
