@@ -500,3 +500,111 @@ def test_spans_stay_inside_text():
         result = parse_file(sample)
         assert result.spans, sample.name
         assert all(0 <= s.start < s.end <= len(result.text) for s in result.spans)
+
+
+# ------------------------------------------------------------------ fotografia
+from cvparser.images import find_photo  # noqa: E402
+
+
+def make_png(width, height, photo=True):
+    """O imagine de test: „fotografie” = pixeli cu multe culori, „iconiță” = o singură culoare."""
+    import io
+    import os
+
+    from PIL import Image
+
+    if photo:
+        image = Image.frombytes("RGB", (width, height), os.urandom(width * height * 3))
+    else:
+        image = Image.new("RGB", (width, height), (200, 80, 60))
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
+def image_size(data):
+    import io
+
+    from PIL import Image
+
+    return Image.open(io.BytesIO(data)).size
+
+
+@pytest.mark.parametrize(
+    "tag, src",
+    [
+        ('<img src="poza.jpg">', "poza.jpg"),
+        ("<IMG class='avatar' alt=\"Ion\" src='img/ion.png' />", "img/ion.png"),
+        ('<img\n  width="100"\n  src="data:image/png;base64,AAAA">', "data:image/png;base64,AAAA"),
+    ],
+)
+def test_html_img(tag, src):
+    assert P.HTML_IMG.search(tag).group("src") == src
+
+
+def test_html_img_needs_src():
+    assert P.HTML_IMG.search('<img alt="fără sursă"><p src="x">') is None
+
+
+@pytest.mark.parametrize(
+    "src, matches",
+    [
+        ("data:image/png;base64,iVBORw0KGgo=", True),
+        ("data:image/jpeg;base64,/9j/4AAQ", True),
+        ("data:text/html;base64,PGgxPg==", False),   # nu este imagine
+        ("poza.png", False),
+    ],
+)
+def test_data_uri(src, matches):
+    assert bool(P.DATA_URI.match(src)) == matches
+
+
+def test_photo_from_pdf():
+    photo = parse_file(SAMPLES / "resume_05.pdf").photo
+    assert photo and image_size(photo) == (188, 188)
+
+
+def test_pdf_photo_is_not_an_icon():
+    # resume_04 are iconițe de 272 px și o fotografie mai mică, de 150 px
+    photo = find_photo(SAMPLES / "resume_04.pdf")
+    assert photo and image_size(photo) == (150, 150)
+
+
+@pytest.mark.parametrize("name", ["resume_03.pdf", "cv_andrei_popescu.txt", "cv_elena_rusu.pdf", "cv_john_smith.html"])
+def test_no_photo(name):
+    assert find_photo(SAMPLES / name) is None
+
+
+def test_photo_from_html(tmp_path):
+    import base64
+
+    big = base64.b64encode(make_png(150, 150)).decode()
+    (tmp_path / "icon.png").write_bytes(make_png(32, 32))
+    (tmp_path / "logo.png").write_bytes(make_png(300, 300, photo=False))   # mare, dar o singură culoare
+    page = tmp_path / "cv.html"
+    page.write_text(
+        f'<img src="icon.png"><img src="logo.png"><img src="https://example.com/x.jpg">'
+        f'<img alt="Ion" src="data:image/png;base64,{big}"><p>Ion Popescu</p>',
+        encoding="utf-8",
+    )
+    photo = parse_file(page).photo
+    assert photo and image_size(photo) == (150, 150)
+
+
+def test_photo_from_docx(tmp_path):
+    import io
+
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph("Ion Popescu")
+    document.add_picture(io.BytesIO(make_png(200, 200)))
+    document.save(tmp_path / "cu_poza.docx")
+    photo = parse_file(tmp_path / "cu_poza.docx").photo
+    assert photo and image_size(photo) == (200, 200)
+
+    document = docx.Document()
+    document.add_paragraph("Ion Popescu")
+    document.add_picture(io.BytesIO(make_png(40, 40)))                     # prea mică
+    document.save(tmp_path / "iconita.docx")
+    assert parse_file(tmp_path / "iconita.docx").photo is None

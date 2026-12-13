@@ -489,6 +489,12 @@ HTML_BLOCK = re.compile(                                 # taguri de bloc -> râ
 )
 HTML_TAG = re.compile(r"<[^>]+>")                        # orice alt tag
 
+# Imagini din HTML (folosite în images.py, pentru fotografia din CV).
+# <img ... src="poza.jpg">: \1 cere același fel de ghilimele la final.
+HTML_IMG = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*(["'])(?P<src>.*?)\1""", re.IGNORECASE | re.DOTALL)
+# Imagine pusă direct în pagină: „data:image/png;base64,iVBORw0...”.
+DATA_URI = re.compile(r"^data:image/(?P<type>png|jpe?g|gif|webp|bmp);base64,(?P<data>[A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
+
 # Marcator de listă la început de rând: „- ”, „• ”, „1. ”.
 BULLET = re.compile(r"^[ \t]*(?:[-•▪●■◦·§*–—][ \t]+|\d{1,2}[.)][ \t]+)")
 

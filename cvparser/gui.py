@@ -7,7 +7,10 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QTextCharFormat, QTextCursor
+from PySide6.QtGui import (
+    QColor, QFont, QFontDatabase, QGuiApplication, QPainter, QPainterPath, QPixmap, QTextCharFormat,
+    QTextCursor,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -216,6 +219,30 @@ class TextView(QTextEdit):
             self.ensureCursorVisible()
 
 
+def round_photo(data: bytes, size: int) -> QPixmap | None:
+    """Fotografia din CV, decupată într-un cerc de mărimea dată (ca avatarul cu inițiale)."""
+    image = QPixmap()
+    if not image.loadFromData(data):
+        return None
+    ratio = QGuiApplication.primaryScreen().devicePixelRatio() if QGuiApplication.primaryScreen() else 1.0
+    side = round(size * ratio)
+    # Umple pătratul și taie ce iese în afară, păstrând centrul imaginii.
+    image = image.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                         Qt.TransformationMode.SmoothTransformation)
+    image = image.copy((image.width() - side) // 2, (image.height() - side) // 2, side, side)
+    result = QPixmap(side, side)
+    result.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    circle = QPainterPath()
+    circle.addEllipse(0, 0, side, side)
+    painter.setClipPath(circle)
+    painter.drawPixmap(0, 0, image)
+    painter.end()
+    result.setDevicePixelRatio(ratio)
+    return result
+
+
 def clear_layout(layout: QLayout) -> None:
     while layout.count():
         item = layout.takeAt(0)
@@ -374,7 +401,12 @@ class ResultsPage(QWidget):
         top = QHBoxLayout()
         top.setSpacing(16)
         initials = "".join(part[0] for part in data.name.replace("-", " ").split()[:2]).upper() or "?"
-        avatar = label(initials, "Avatar")
+        photo = round_photo(result.photo, 60) if result.photo else None
+        if photo:
+            avatar = QLabel()
+            avatar.setPixmap(photo)
+        else:
+            avatar = label(initials, "Avatar")
         avatar.setFixedSize(60, 60)
         avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         top.addWidget(avatar, 0, Qt.AlignmentFlag.AlignTop)

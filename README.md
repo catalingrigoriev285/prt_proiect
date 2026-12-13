@@ -22,7 +22,7 @@ Pe Linux/macOS: `python3 -m venv .venv`, apoi `source .venv/bin/activate`.
 | Bibliotecă | La ce este folosită |
 |---|---|
 | `PySide6` | interfața grafică |
-| `pypdf` | transformă PDF-ul în text |
+| `pypdf[image]` | transformă PDF-ul în text; cu Pillow, scoate și fotografia din CV |
 | `python-docx` | transformă documentul Word în text |
 
 Extragerea informațiilor folosește doar modulul standard `re`. HTML-ul este curățat tot cu expresii regulate, fără o bibliotecă de parsare.
@@ -100,7 +100,8 @@ Toate sunt în [cvparser/patterns.py](cvparser/patterns.py). Fiecare expresie es
 2. **Normalizare**: `ş/ţ` cu sedilă devin `ș/ț`, spațiile speciale devin spații obișnuite, rândurile goale repetate dispar.
 3. **Secțiuni**: expresia `SECTION` împarte textul; ce se află înaintea primului titlu este antetul.
 4. **Extragere** ([extractor.py](cvparser/extractor.py)): contactele se caută în tot textul, numele în antet, iar studiile, experiența, limbile și competențele în secțiunile lor. Fiecare perioadă găsită într-o secțiune începe o intrare nouă; funcția și angajatorul se iau din rândurile de lângă ea.
-5. **Rezultat**: un obiect `CVData` și lista potrivirilor (expresie, poziție), folosită la evidențierea din interfață.
+5. **Fotografia** ([images.py](cvparser/images.py)): din PDF (prima pagină), DOCX și HTML (`<img src>`, inclusiv imagini `data:image/...;base64`) se păstrează doar imaginea care arată a fotografie: cel puțin 100 px, aproape pătrată și cu mii de culori (iconițele și logourile au câteva sute). Apare în locul inițialelor din interfață.
+6. **Rezultat**: un obiect `CVData` și lista potrivirilor (expresie, poziție), folosită la evidențierea din interfață.
 
 ## Teste
 

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import patterns as P
+from .images import find_photo
 from .readers import read_file
 
 
@@ -90,6 +91,7 @@ class Result:
     sections: list[Section]
     elapsed_ms: float = 0.0
     html_cleanups: int = 0
+    photo: bytes | None = None  # fotografia din CV (PNG/JPEG), dacă există
 
     def matches(self, pattern_key: str) -> list[Span]:
         return [s for s in self.spans if s.pattern == pattern_key]
@@ -692,6 +694,7 @@ def parse_file(path: str | Path) -> Result:
     started = time.perf_counter()
     raw = read_file(path)
     result = parse_text(raw, str(path))
+    result.photo = find_photo(path)
     if path.suffix.lower() in (".html", ".htm"):
         source = path.read_text(encoding="utf-8", errors="replace")
         result.html_cleanups = sum(1 for _ in P.HTML_TAG.finditer(source))
