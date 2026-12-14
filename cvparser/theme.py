@@ -249,6 +249,8 @@ ICONS = {
     "compare": '<path d="M12 3v18M7 21h10M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>'
                '<path d="M2 16l3-8 3 8a5 5 0 0 1-6 0zM16 16l3-8 3 8a5 5 0 0 1-6 0z"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
+    "map": '<path d="M3 3v18h18"/><circle cx="8" cy="15" r="1.500"/><circle cx="11" cy="9" r="1.500"/>'
+           '<circle cx="15" cy="13" r="1.500"/><circle cx="18" cy="7" r="1.500"/>',
     "database": '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.700 3.600 3 8 3s8-1.300 8-3V6"/>'
                 '<path d="M4 12v6c0 1.700 3.600 3 8 3s8-1.300 8-3v-6"/>',
     "file": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',

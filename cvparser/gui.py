@@ -45,6 +45,7 @@ from .export import LINK_LABELS, to_json, to_markdown
 from .extractor import Result, Span, parse_file
 from .images import IMAGE_FORMATS, pillow_installed
 from .library_page import LibraryPage
+from .map_page import MapPage
 from .patterns import PATTERNS
 from .pipeline_page import PipelinePage
 from .readers import FILE_FILTER, ReaderError
@@ -805,6 +806,7 @@ class MainWindow(QMainWindow):
         ("chat", "Chat", "chat"),
         ("compare", "Comparare", "compare"),
         ("library", "CV-uri salvate", "database"),
+        ("map", "Harta vectorilor", "map"),
     )
 
     def __init__(self):
@@ -846,12 +848,14 @@ class MainWindow(QMainWindow):
         self.library_page = LibraryPage()
         self.library_page.open_requested.connect(self.load_file)
         self.library_page.saved.connect(self._saved)
+        self.map_page = MapPage()
+        self.map_page.open_requested.connect(self.load_file)
         self.settings_page = SettingsPage()
         self.settings_page.scale_changed.connect(self.set_scale)
         self.settings_page.theme_changed.connect(self.set_theme)
         pages = (self.empty_page, self.results_page, self.pipeline_page, self.regex_page, self.timeline_page,
                  self.xray_page, self.json_page, self.chat_page, self.compare_page, self.library_page,
-                 self.settings_page)
+                 self.map_page, self.settings_page)
         for page in pages:
             self.stack.addWidget(page)
         right.addWidget(self.stack, 1)
@@ -982,6 +986,7 @@ class MainWindow(QMainWindow):
         self.chat_page.apply_theme(self.theme)
         self.compare_page.apply_theme(self.theme)
         self.library_page.apply_theme(self.theme)
+        self.map_page.apply_theme(self.theme)
         self.regex_page.apply_theme(self.theme)
         self.timeline_page.apply_theme(self.theme)
         self.pipeline_page.apply_theme(self.theme)
@@ -1046,6 +1051,9 @@ class MainWindow(QMainWindow):
         elif key == "library":  # lista vine din baza de date, nu din CV-ul deschis
             self.stack.setCurrentWidget(self.library_page)
             self.library_page.refresh()
+        elif key == "map":
+            self.stack.setCurrentWidget(self.map_page)
+            self.map_page.refresh()
         elif key == "chat":  # fără un CV deschis, chatul caută în CV-urile salvate
             self.stack.setCurrentWidget(self.chat_page)
             self.chat_page.focus_input()
@@ -1118,6 +1126,8 @@ class MainWindow(QMainWindow):
         """Rezultatul salvării în baza de date, adăugat la bara de stare a CV-ului deschis."""
         if self.result and self.result.source == source:
             self.status.setText(f"{self._parse_status}  ·  {note}")
+        if note.startswith("salvat"):  # un CV nou sau schimbat: harta vectorilor trebuie recalculată
+            self.map_page.mark_stale()
 
     def _failed(self, message: str) -> None:
         self.status.setText("Fișierul nu a putut fi analizat")
@@ -1146,6 +1156,7 @@ class MainWindow(QMainWindow):
         self.chat_page.shutdown()  # oprește modelul și serverul MCP
         self.compare_page.shutdown()
         self.library_page.shutdown()
+        self.map_page.shutdown()
         super().closeEvent(event)
 
     # -- drag & drop ---------------------------------------------------------- #

@@ -28,6 +28,7 @@ Pe Linux/macOS: `python3 -m venv .venv`, apoi `source .venv/bin/activate`.
 | `mcp` | serverul MCP și clientul folosit de chat |
 | `ollama` | legătura cu modelul local, pentru chat |
 | `psycopg` | legătura cu baza de date Postgres, pentru căutarea semantică |
+| `numpy` | proiecția vectorilor în două dimensiuni, pentru pagina „Harta vectorilor” |
 
 Pentru chat este nevoie și de [Ollama](https://ollama.com), cu modelul descărcat: `ollama pull qwen3:1.7b`. Restul aplicației funcționează și fără el.
 
@@ -310,6 +311,15 @@ Cum funcționează:
 
 Baza de date ascultă doar pe acest calculator, pe portul 5433 (nu 5432, ca să nu se bată cu un Postgres instalat local); portul și parola se schimbă în `.env`. `docker compose down` o oprește și păstrează datele, `docker compose down -v` le șterge. Alt model de vectori se alege cu `CVPARSER_EMBED_MODEL`, dar trebuie să dea tot 1024 de numere.
 
+### Harta vectorilor
+
+Pagina **Harta vectorilor** desenează fragmentele din baza de date ca puncte. Un vector are 1024 de numere, așa că este proiectat pe cele două direcții în care fragmentele diferă cel mai mult (analiza componentelor principale, calculată cu `numpy` în [cvparser/vector_map.py](cvparser/vector_map.py)). Fragmentele cu sens apropiat ajung aproape unul de altul, iar fundalul colorat arată zonele aglomerate. Pe CV-urile de exemplu, fragmentele se grupează după ce descriu (studii, limbi străine, experiență și competențe), nu după persoană.
+
+- O întrebare scrisă în câmpul de sus apare pe hartă ca stea, legată prin săgeți de cele mai apropiate cinci fragmente. Vecinii sunt căutați în spațiul complet, cu 1024 de dimensiuni, deci sunt fragmentele pe care le găsește și căutarea semantică; o săgeată poate trece pe lângă un punct care pe hartă pare mai aproape.
+- Mouse-ul peste un punct arată fragmentul în panoul din dreapta; dublu clic deschide CV-ul din care provine.
+- Deasupra hărții scrie cât din diferențele dintre fragmente păstrează cele două axe (în jur de 17% pe exemple): distanțele de pe hartă sunt aproximative.
+- Harta se recalculează când este salvat un CV nou.
+
 ### Vizualizarea vectorilor
 
 Notebook-ul [notebooks/vizualizare_pgvector.ipynb](notebooks/vizualizare_pgvector.ipynb) arată ce este în baza de date: harta fragmentelor (vectorii aduși la două dimensiuni, cu zonele dense și cu o întrebare legată de fragmentele cele mai apropiate), un heatmap cu asemănarea dintre CV-uri, unul cu scorul fiecărui CV pentru câteva întrebări și cele 1024 de numere ale câtorva vectori. Este salvat cu rezultatele rulării pe CV-urile de exemplu, deci graficele se văd și fără a-l rula.
@@ -330,7 +340,7 @@ Testele din [tests/test_patterns.py](tests/test_patterns.py) verifică fiecare e
 
 Testele din [tests/test_regex_ast.py](tests/test_regex_ast.py) verifică translatorul de expresii: atomii pentru cazuri dificile, reconstruirea exactă a fiecărei expresii din arbore, erorile cu poziție și diagrama fiecărei expresii. Testele din [tests/test_timeline.py](tests/test_timeline.py) verifică citirea perioadelor, experiența totală, pauzele și suprapunerile, inclusiv cazurile cu ani fără lună. Testele din [tests/test_pipeline.py](tests/test_pipeline.py) verifică regulile de normalizare, comparația textelor și etapele paginii, iar [tests/test_xray.py](tests/test_xray.py) găsirea potrivirilor pe pagină, inclusiv pe PDF-urile de exemplu.
 
-Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama. La fel lucrează [tests/test_compare.py](tests/test_compare.py), care verifică statisticile comparației, căutarea cuvintelor din cerință, ce primește modelul și cum rezultă clasamentul. [tests/test_store.py](tests/test_store.py) verifică fragmentele, indexarea și căutarea cu o bază de date și un model false, deci nu are nevoie de Docker.
+Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama. La fel lucrează [tests/test_compare.py](tests/test_compare.py), care verifică statisticile comparației, căutarea cuvintelor din cerință, ce primește modelul și cum rezultă clasamentul. [tests/test_store.py](tests/test_store.py) verifică fragmentele, indexarea și căutarea cu o bază de date și un model false, deci nu are nevoie de Docker. [tests/test_vector_map.py](tests/test_vector_map.py) verifică proiecția, vecinii și densitatea pe vectori construiți în test.
 
 ## Structura proiectului
 
@@ -354,6 +364,8 @@ cvparser/
   compare_page.py       pagina Comparare din fereastră
   store.py              baza de date: fragmente, vectori, indexare, căutare semantică
   library_page.py       pagina CV-uri salvate din fereastră
+  vector_map.py         vectorii aduși la două dimensiuni: proiecție, vecini, densitate
+  map_page.py           pagina Harta vectorilor din fereastră
   settings_page.py      pagina Setări (mărimea interfeței, tema)
   timeline_page.py      pagina Cronologie (grafic Gantt)
   pipeline_page.py      pagina Etape analiză
