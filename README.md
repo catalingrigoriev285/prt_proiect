@@ -27,8 +27,11 @@ Pe Linux/macOS: `python3 -m venv .venv`, apoi `source .venv/bin/activate`.
 | `python-docx` | transformă documentul Word în text |
 | `mcp` | serverul MCP și clientul folosit de chat |
 | `ollama` | legătura cu modelul local, pentru chat |
+| `psycopg` | legătura cu baza de date Postgres, pentru căutarea semantică |
 
 Pentru chat este nevoie și de [Ollama](https://ollama.com), cu modelul descărcat: `ollama pull qwen3:1.7b`. Restul aplicației funcționează și fără el.
+
+Pentru căutarea semantică și lista de CV-uri salvate este nevoie de Docker și de modelul `bge-m3`; vezi [Baza de date și căutarea semantică](#baza-de-date-și-căutarea-semantică). Fără ele, restul aplicației funcționează la fel.
 
 Extragerea informațiilor folosește doar modulul standard `re`. HTML-ul este curățat tot cu expresii regulate, fără o bibliotecă de parsare.
 
@@ -67,6 +70,8 @@ python main.py --cli CV.pdf --timeline            # adaugă cronologia: experien
 python main.py --cli CV.pdf --chat                # întrebări despre CV, în terminal
 python main.py --compare CV1.pdf CV2.docx CV3.html   # compară CV-urile: statistici și verdictul modelului
 python main.py --compare CV1.pdf CV2.docx --criteria "Programator Python cu Docker"
+python main.py --index CV1.pdf CV2.docx           # salvează CV-urile în baza de date
+python main.py --search "Programator Python" --limit 3   # caută CV-urile după sens
 python main.py --mcp                              # server MCP pe stdin/stdout
 ```
 
@@ -252,6 +257,31 @@ Modelul nu face calcule. Primește pentru fiecare CV faptele gata calculate și 
 
 Verdictul este opinia unui model de limbaj mic și poate greși, mai ales în formulări; cifrele din tabel nu depind de el. Un model mai mare dă texte mai bune: `CVPARSER_OLLAMA_MODEL` alege modelul, ca la chat. Dacă Ollama nu rulează, tabelul apare oricum, cu un mesaj de eroare în locul verdictului. O comparație durează câteva secunde pentru fiecare CV.
 
+## Baza de date și căutarea semantică
+
+CV-urile analizate pot fi păstrate într-o bază de date Postgres cu extensia [pgvector](https://github.com/pgvector/pgvector), care rulează în Docker. Căutarea se face după sens, nu după cuvinte: „programator Python” găsește și un CV în care scrie „Lucrez zilnic cu Python, Pandas și SQL”.
+
+```powershell
+copy .env.example .env        # apoi schimbați parola din .env (Linux/macOS: cp)
+docker compose up -d          # pornește Postgres; la prima pornire creează baza de date „ai” și tabelele
+ollama pull bge-m3            # modelul care transformă textul în vectori (1,2 GB)
+
+python main.py --index samples/cv_andrei_popescu.txt samples/cv_elena_rusu.pdf
+python main.py --search "analist de date cu SQL"
+```
+
+Cum funcționează:
+
+- Extragerea rămâne cea cu expresii regulate. Datele extrase sunt împărțite în fragmente: rezumatul, fiecare loc de muncă, fiecare studiu, competențele, limbile, certificările.
+- Modelul `bge-m3` (Ollama) dă fiecărui fragment un vector de 1024 de numere. Modelul este multilingv, deci o întrebare în română găsește și CV-uri în engleză.
+- Tabelul `cvs` păstrează fiecare CV cu datele lui ca JSON, iar `cv_chunks` fragmentele cu vectorii, într-o coloană `vector(1024)` cu index HNSW ([db/init/01_schema.sql](db/init/01_schema.sql)).
+- La căutare, întrebarea devine și ea vector, iar baza de date întoarce fragmentele cele mai apropiate (distanța cosinus, operatorul `<=>`). Pentru fiecare CV este afișat fragmentul cel mai potrivit, cu un scor între 0 și 1.
+- Un CV neschimbat nu este indexat a doua oară; unul modificat își înlocuiește fragmentele.
+
+În interfața grafică, fiecare CV deschis este salvat automat, în fundal; bara de stare spune dacă a reușit. Pagina **CV-uri salvate** arată lista din baza de date (nume, fișier, e-mail, numărul de locuri de muncă și de competențe, data salvării), iar dublu clic pe un rând deschide CV-ul. Dacă baza de date este oprită, analiza funcționează ca de obicei și pagina arată cum se pornește.
+
+Baza de date ascultă doar pe acest calculator, pe portul 5433 (nu 5432, ca să nu se bată cu un Postgres instalat local); portul și parola se schimbă în `.env`. `docker compose down` o oprește și păstrează datele, `docker compose down -v` le șterge. Alt model de vectori se alege cu `CVPARSER_EMBED_MODEL`, dar trebuie să dea tot 1024 de numere.
+
 ## Teste
 
 ```powershell
@@ -263,7 +293,7 @@ Testele din [tests/test_patterns.py](tests/test_patterns.py) verifică fiecare e
 
 Testele din [tests/test_regex_ast.py](tests/test_regex_ast.py) verifică translatorul de expresii: atomii pentru cazuri dificile, reconstruirea exactă a fiecărei expresii din arbore, erorile cu poziție și diagrama fiecărei expresii. Testele din [tests/test_timeline.py](tests/test_timeline.py) verifică citirea perioadelor, experiența totală, pauzele și suprapunerile, inclusiv cazurile cu ani fără lună. Testele din [tests/test_pipeline.py](tests/test_pipeline.py) verifică regulile de normalizare, comparația textelor și etapele paginii, iar [tests/test_xray.py](tests/test_xray.py) găsirea potrivirilor pe pagină, inclusiv pe PDF-urile de exemplu.
 
-Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama. La fel lucrează [tests/test_compare.py](tests/test_compare.py), care verifică statisticile comparației, căutarea cuvintelor din cerință, ce primește modelul și cum rezultă clasamentul.
+Testele din [tests/test_mcp.py](tests/test_mcp.py) verifică uneltele serverului MCP și bucla de chat. Modelul este înlocuit cu unul fals, deci testele nu au nevoie de Ollama. La fel lucrează [tests/test_compare.py](tests/test_compare.py), care verifică statisticile comparației, căutarea cuvintelor din cerință, ce primește modelul și cum rezultă clasamentul. [tests/test_store.py](tests/test_store.py) verifică fragmentele, indexarea și căutarea cu o bază de date și un model false, deci nu are nevoie de Docker.
 
 ## Structura proiectului
 
@@ -285,11 +315,15 @@ cvparser/
   chat_page.py          pagina Chat din fereastră
   compare.py            compararea CV-urilor: statistici + verdictul modelului
   compare_page.py       pagina Comparare din fereastră
+  store.py              baza de date: fragmente, vectori, indexare, căutare semantică
+  library_page.py       pagina CV-uri salvate din fereastră
   settings_page.py      pagina Setări (mărimea interfeței, tema)
   timeline_page.py      pagina Cronologie (grafic Gantt)
   pipeline_page.py      pagina Etape analiză
   xray_page.py          pagina Radiografie PDF (QtPdf)
   theme.py              culori, foaie de stil, pictograme
+docker-compose.yml      Postgres cu pgvector
+db/init/                schema bazei de date (rulează la prima pornire)
 samples/                CV-uri de exemplu
 tests/                  teste pytest
 ```

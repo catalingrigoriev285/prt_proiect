@@ -25,9 +25,13 @@ python main.py --cli samples/resume_01.pdf    # text summary; add --json / --mar
 python main.py --cli FILE --chat              # terminal chat (needs Ollama + `ollama pull qwen3:1.7b`)
 python main.py --compare A.pdf B.docx [--criteria "Python developer"]   # compare CVs (needs Ollama for the verdict)
 python main.py --mcp                          # MCP server on stdio
+
+docker compose up -d                          # Postgres + pgvector on 127.0.0.1:5433, database `ai` (needs .env, see .env.example)
+python main.py --index samples/*              # store CVs with embeddings (needs the DB + `ollama pull bge-m3`)
+python main.py --search "Programator Python" [--limit 3]   # semantic search over stored CVs
 ```
 
-There is no linter or build step configured. `tests/test_mcp.py` replaces Ollama with a fake model, so the suite does not need Ollama running.
+There is no linter or build step configured. `tests/test_mcp.py` replaces Ollama with a fake model, so the suite does not need Ollama running. `tests/test_store.py` likewise uses a fake connection and a fake embedder, so it needs neither Docker nor Ollama.
 
 ## Architecture
 
@@ -42,6 +46,8 @@ Pipeline: `readers.read_file` → `extractor.normalize` → `Extractor.run` → 
 - **Interface size (`settings_page.py`, `theme.py`)**: the Settings page picks a scale from `theme.SCALES`, saved with `QSettings`. `theme.stylesheet()` multiplies every `px` value by the scale and converts `pt` to px at 96 dpi (on macOS Qt counts 72 dpi per point, so pt text came out a quarter smaller). Fixed sizes in Python code must go through `T.px()` / `T.icon_size()` and be (re)applied in an `apply_theme` method, which runs again on every scale change; otherwise they do not grow.
 - **Chat (`chat.py`, `chat_page.py`, `mcp_server.py`)**: `ChatSession` starts `python -m cvparser.mcp_server` as a stdio subprocess (an MCP client) and talks to Ollama (`CVPARSER_OLLAMA_MODEL`, default `qwen3:1.7b`). The server keeps one CV in module-global `_current`, which tests reset through monkeypatch. The model gets only the overview up front and must call tools to read data, with at most 5 rounds. If it answers without calling a tool, a second call with a JSON-schema-constrained output forces a tool choice. `load_cv` is hidden from the model. In the GUI, `ChatWorker(QThread)` runs its own asyncio loop.
 - **Comparison (`compare.py`, `compare_page.py`)**: compares 2 to 6 CVs. All numbers (`build_stats`, `leaders`, `standing`, the requirement-keyword match in `keyword_hits`) are computed in Python from `CVData` and the timeline; the model never computes or compares numbers. `compare()` calls Ollama directly (no MCP, because the server holds a single CV): one schema-constrained call per CV (strengths, weaknesses, a 1 to 10 score), then `rank()` orders the candidates by score with computed tie-breakers, then one call explains the winner. Each CV gets its own call because the small model mixes candidates up when it sees them together. The JSON keys are Romanian (`puncte_forte`, `nota`, `motivare`) on purpose: that keeps the model answering in Romanian. `tests/test_compare.py` uses a fake model. `compare_page.py` imports `round_photo` from `gui.py` inside a method, because `gui.py` imports the page.
+
+- **Database (`store.py`, `library_page.py`, `docker-compose.yml`, `db/init/01_schema.sql`)**: semantic search over stored CVs. `chunks()` turns `CVData` into fragments, `embed()` gets one 1024-dimension vector per fragment from Ollama (`CVPARSER_EMBED_MODEL`, default `bge-m3`; the size is fixed by the `vector(1024)` column), and vectors are sent as text and cast with `::vector`, so there is no `pgvector` Python package. A CV is keyed by its resolved file path and skipped when the hash of its text and model name is unchanged. The SQL statements are module constants because the fake connection in the tests dispatches on them. The init script runs only on an empty volume: after changing the schema, recreate it with `docker compose down -v`. The connection URL comes from `CVPARSER_DB_URL` or the `POSTGRES_*` values in `.env`. The port is 5433 because a native Postgres may own 5432. In the GUI, `MainWindow._loaded` hands every opened CV to `LibraryPage.save`, which runs `LibraryWorker(QThread)` jobs one at a time; a stopped database only produces a status-bar note and a message on the page.
 
 ## Conventions when changing regexes
 
