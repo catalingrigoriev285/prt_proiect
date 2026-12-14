@@ -1,0 +1,28 @@
+# Postgres cu extensia pgvector, pentru căutarea semantică în CV-uri.
+#   docker compose up -d      pornește baza de date
+#   docker compose down       o oprește (datele rămân în volumul pgdata)
+#   docker compose down -v    o oprește și șterge datele
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: cvparser-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ai
+      POSTGRES_USER: ${POSTGRES_USER:-cvparser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Lipsește POSTGRES_PASSWORD - copiați .env.example în .env}
+    ports:
+      # doar de pe acest calculator; 5433, ca să nu se bată cu un Postgres instalat local pe 5432
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # scripturile de aici rulează o singură dată, la prima pornire (volum gol)
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d ai"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

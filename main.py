@@ -12,6 +12,8 @@ Fără argumente pornește interfața grafică. Cu ``--cli`` afișează rezultat
     python main.py --cli CV.pdf --chat          # întrebări despre CV, cu modelul local Ollama
     python main.py --compare CV1.pdf CV2.docx   # compară mai multe CV-uri, cu verdictul modelului local
     python main.py --compare CV1.pdf CV2.docx --criteria "Programator Python"
+    python main.py --index CV1.pdf CV2.docx     # salvează CV-urile în baza de date (Postgres + pgvector)
+    python main.py --search "Programator Python"   # caută CV-urile după sens
     python main.py --mcp                        # server MCP pe stdin/stdout
 """
 
@@ -39,6 +41,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="compară mai multe CV-uri: statistici și verdictul modelului local Ollama")
     parser.add_argument("--criteria", default="", metavar="TEXT",
                         help="(cu --compare) postul sau cerința după care sunt judecate CV-urile")
+    parser.add_argument("--index", nargs="+", metavar="FIȘIER",
+                        help="salvează CV-urile în baza de date, cu vectori pentru căutarea semantică")
+    parser.add_argument("--search", metavar="TEXT", help="caută după sens în CV-urile din baza de date")
+    parser.add_argument("--limit", type=int, default=None, metavar="N",
+                        help="(cu --search) câte CV-uri să afișeze (implicit 5)")
     parser.add_argument("--mcp", action="store_true", help="pornește serverul MCP (stdin/stdout)")
     args = parser.parse_args(argv)
 
@@ -58,6 +65,21 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(compare_cli(args.compare, args.criteria))
     if args.criteria:
         parser.error("--criteria se folosește împreună cu --compare")
+
+    if args.limit is not None and not args.search:
+        parser.error("--limit se folosește împreună cu --search")
+    if args.index or args.search:
+        from cvparser.store import run_index_cli, run_search_cli
+
+        if args.index and args.search:
+            parser.error("--index și --search nu se folosesc împreună")
+        if args.limit is not None and args.limit < 1:
+            parser.error("--limit trebuie să fie cel puțin 1")
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
+        if args.index:
+            return run_index_cli(args.index)
+        return run_search_cli(args.search, args.limit or 5)
 
     if not args.cli:
         if args.json or args.markdown or args.patterns or args.timeline or args.output or args.chat:

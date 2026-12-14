@@ -44,6 +44,7 @@ from .compare_page import ComparePage
 from .export import LINK_LABELS, to_json, to_markdown
 from .extractor import Result, Span, parse_file
 from .images import IMAGE_FORMATS, pillow_installed
+from .library_page import LibraryPage
 from .patterns import PATTERNS
 from .pipeline_page import PipelinePage
 from .readers import FILE_FILTER, ReaderError
@@ -803,6 +804,7 @@ class MainWindow(QMainWindow):
         ("json", "JSON", "braces"),
         ("chat", "Chat", "chat"),
         ("compare", "Comparare", "compare"),
+        ("library", "CV-uri salvate", "database"),
     )
 
     def __init__(self):
@@ -841,11 +843,15 @@ class MainWindow(QMainWindow):
         self.xray_page.pattern_clicked.connect(self.open_pattern)
         self.chat_page = ChatPage()
         self.compare_page = ComparePage()
+        self.library_page = LibraryPage()
+        self.library_page.open_requested.connect(self.load_file)
+        self.library_page.saved.connect(self._saved)
         self.settings_page = SettingsPage()
         self.settings_page.scale_changed.connect(self.set_scale)
         self.settings_page.theme_changed.connect(self.set_theme)
         pages = (self.empty_page, self.results_page, self.pipeline_page, self.regex_page, self.timeline_page,
-                 self.xray_page, self.json_page, self.chat_page, self.compare_page, self.settings_page)
+                 self.xray_page, self.json_page, self.chat_page, self.compare_page, self.library_page,
+                 self.settings_page)
         for page in pages:
             self.stack.addWidget(page)
         right.addWidget(self.stack, 1)
@@ -975,6 +981,7 @@ class MainWindow(QMainWindow):
         self.json_page.apply_theme(self.theme)
         self.chat_page.apply_theme(self.theme)
         self.compare_page.apply_theme(self.theme)
+        self.library_page.apply_theme(self.theme)
         self.regex_page.apply_theme(self.theme)
         self.timeline_page.apply_theme(self.theme)
         self.pipeline_page.apply_theme(self.theme)
@@ -1036,6 +1043,9 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.settings_page)
         elif key == "compare":  # are propriile fișiere, nu depinde de CV-ul deschis
             self.stack.setCurrentWidget(self.compare_page)
+        elif key == "library":  # lista vine din baza de date, nu din CV-ul deschis
+            self.stack.setCurrentWidget(self.library_page)
+            self.library_page.refresh()
         elif not self.result:
             self.stack.setCurrentWidget(self.empty_page)
         elif key == "chat":
@@ -1100,7 +1110,14 @@ class MainWindow(QMainWindow):
                 "Fotografia nu poate fi citită: lipsește biblioteca Pillow. "
                 "Rulați: pip install -r requirements.txt"
             )
+        self._parse_status = self.status.text()
+        self.library_page.save(result)  # în fundal: vectorii sunt ceruți modelului, apoi CV-ul intră în baza de date
         self._show_view(self.view)
+
+    def _saved(self, source: str, note: str) -> None:
+        """Rezultatul salvării în baza de date, adăugat la bara de stare a CV-ului deschis."""
+        if self.result and self.result.source == source:
+            self.status.setText(f"{self._parse_status}  ·  {note}")
 
     def _failed(self, message: str) -> None:
         self.status.setText("Fișierul nu a putut fi analizat")
@@ -1128,6 +1145,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self.chat_page.shutdown()  # oprește modelul și serverul MCP
         self.compare_page.shutdown()
+        self.library_page.shutdown()
         super().closeEvent(event)
 
     # -- drag & drop ---------------------------------------------------------- #
