@@ -68,6 +68,7 @@ python main.py --cli CV.docx --markdown -o cv.md  # Markdown, scris în fișier
 python main.py --cli CV.html --patterns           # adaugă numărul de potriviri pe expresie
 python main.py --cli CV.pdf --timeline            # adaugă cronologia: experiență totală, pauze, suprapuneri
 python main.py --cli CV.pdf --chat                # întrebări despre CV, în terminal
+python main.py --chat                             # întrebări despre toate CV-urile din baza de date
 python main.py --compare CV1.pdf CV2.docx CV3.html   # compară CV-urile: statistici și verdictul modelului
 python main.py --compare CV1.pdf CV2.docx --criteria "Programator Python cu Docker"
 python main.py --index CV1.pdf CV2.docx           # salvează CV-urile în baza de date
@@ -217,6 +218,15 @@ Sunt definite în [cvparser/mcp_server.py](cvparser/mcp_server.py). Serverul ți
 | `get_cv_timeline()` | experiența totală, durata fiecărui post și a studiilor, pauzele mai lungi de 6 luni, posturile suprapuse |
 | `get_cv_text()` | textul citit din fișier (cel mult 6000 de caractere) |
 
+Patru unelte citesc din [baza de date](#baza-de-date-și-căutarea-semantică) cu toate CV-urile salvate:
+
+| Unealtă | Ce întoarce |
+|---|---|
+| `search_saved_cvs(query, limit)` | căutare semantică (pgvector): CV-urile care se potrivesc, fiecare cu cele mai apropiate 3 fragmente și cu cuvintele din întrebare care apar chiar în CV |
+| `list_saved_cvs()` | toate CV-urile salvate: nume, fișier, funcția cea mai recentă |
+| `get_saved_cv(name)` | datele unui CV salvat: experiența totală, locuri de muncă, studii, limbi, competențe, certificări |
+| `compare_saved_cvs(names, criteria)` | faptele calculate pentru 2–6 CV-uri salvate și la ce este fiecare mai bun sau mai slab decât ceilalți |
+
 Descrierile uneltelor și mesajele lor sunt în engleză, fiindcă le citește modelul.
 
 ### Cum răspunde chatul
@@ -229,6 +239,24 @@ Logica este în [cvparser/chat.py](cvparser/chat.py):
 4. Sub fiecare răspuns, pagina arată ce unelte au fost apelate, de exemplu `get_cv_section(education)`.
 
 Modelul se poate schimba cu variabila de mediu `CVPARSER_OLLAMA_MODEL` (trebuie să fie un model cu suport pentru unelte).
+
+### Chat despre toate CV-urile salvate
+
+Deasupra conversației, comutatorul **Acest CV / Toate CV-urile** alege despre ce se discută. În al doilea caz modelul răspunde din baza de date, nu din CV-ul deschis (în terminal: `python main.py --chat`, fără fișier). Pagina Chat se deschide și fără niciun CV deschis, direct în acest mod.
+
+```
+întrebare ──> model ──> search_saved_cvs("Python SQL") ──> vectorul întrebării ──> pgvector (<=>)
+                 ▲                                                                      │
+                 └──────────── fragmentele cele mai apropiate, cu numele CV-urilor ◄────┘
+```
+
+- Fiecare mod are instrucțiunile și uneltele lui. Modelul mic alege astfel din trei unelte, nu din nouă, iar chatul despre un singur CV rămâne neschimbat. `list_saved_cvs` nu este printre ele: lista ajunge la model în instrucțiuni, iar ca unealtă fără argumente era aleasă în locul căutării.
+- La început modelul primește doar lista numelor. Conținutul îl ia prin unelte, iar dacă nu cere niciuna, pasul cu răspuns JSON impus alege una, ca la chatul despre un CV. Fiecare răspuns pornește deci de la ce s-a găsit în baza de date.
+- „Cine știe Python și SQL?” ajunge la căutarea semantică. Apropierea de sens dă doar o ordine (și un CV fără legătură are scorul 0,40–0,48), de aceea unealta păstrează doar CV-urile în care apar toate cuvintele întrebării, pe cele cu o parte din cuvinte aflate la cel mult 0,16 de primul rezultat și pe cele fără niciun cuvânt, dar apropiate ca sens (scor peste 0,50 și la cel mult 0,08 de primul; așa o întrebare în română găsește un CV în engleză). Dacă nu rămâne niciunul, modelul află că nu se potrivește nimeni.
+- „Compară-l pe Andrei cu Elena” ajunge la `compare_saved_cvs`. Cifrele sunt calculate în Python, cu aceleași funcții ca pagina Comparare; modelul le primește gata făcute. Fără nume („compară cei mai buni candidați pentru analist de date”), sunt comparate primele trei CV-uri găsite de căutare.
+- Numele sunt recunoscute fără majuscule, diacritice și ordine. Un nume care se potrivește cu două CV-uri nu este ghicit: modelul primește variantele.
+
+Răspunsurile sunt ale unui model mic: alege de obicei unealta potrivită, dar poate formula greșit un detaliu sau răspunde în engleză la o întrebare în română. Sub fiecare răspuns se vede unealta apelată, deci se poate verifica de unde vin datele.
 
 ### Serverul în alți clienți MCP
 

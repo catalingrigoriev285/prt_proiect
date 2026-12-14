@@ -23,7 +23,8 @@ from PySide6.QtWidgets import (
 )
 
 from . import theme as T
-from .chat import MODEL, SUGGESTIONS, ChatError, ChatSession
+from .chat import DB_SUGGESTIONS, MODEL, SUGGESTIONS, ChatError, ChatSession
+from .settings_page import Segmented
 
 
 # --------------------------------------------------------------------------- #
@@ -92,9 +93,11 @@ class ChatWorker(QThread):
                     try:
                         if kind == "load":
                             await session.load_cv(args[0])
-                        elif kind == "reset":
-                            session.reset()
+                        elif kind == "reset":  # conversație nouă în domeniul dat; lista din baza de date este recitită
+                            await session.set_scope(args[0])
                         elif kind == "ask":
+                            if session.scope != args[1]:
+                                await session.set_scope(args[1])
                             await session.ask(
                                 args[0],
                                 on_token=lambda text, g=gen: self.token.emit(g, text),
@@ -159,6 +162,7 @@ class ChatPage(QWidget):
         super().__init__()
         self.worker: ChatWorker | None = None
         self.path = ""
+        self.scope = "database"  # până la deschiderea unui CV se poate discuta doar despre cele salvate
         self.gen = 0  # numărul conversației curente
         self.busy = False
         self.answer: Bubble | None = None
@@ -168,7 +172,12 @@ class ChatPage(QWidget):
         layout.setSpacing(12)
 
         top = QHBoxLayout()
-        self.info = QLabel(f"Model local: {MODEL} (Ollama)  ·  răspunde din CV prin uneltele serverului MCP")
+        top.setSpacing(12)
+        self.scope_switch = Segmented([("cv", "Acest CV"), ("database", "Toate CV-urile")])
+        self.scope_switch.chosen.connect(self.set_scope)
+        self.scope_switch.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        top.addWidget(self.scope_switch)
+        self.info = QLabel()
         self.info.setObjectName("Hint")
         top.addWidget(self.info, 1)
         self.new_button = QPushButton(" Conversație nouă")
@@ -194,23 +203,15 @@ class ChatPage(QWidget):
         layout.addWidget(self.scroll, 1)
 
         self.suggestions = QWidget()
-        row = QHBoxLayout(self.suggestions)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
-        for text in SUGGESTIONS:
-            button = QPushButton(text)
-            button.setObjectName("Suggest")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, t=text: self.send(t))
-            row.addWidget(button)
-        row.addStretch(1)
+        self.suggestion_row = QHBoxLayout(self.suggestions)
+        self.suggestion_row.setContentsMargins(0, 0, 0, 0)
+        self.suggestion_row.setSpacing(8)
         layout.addWidget(self.suggestions)
 
         bottom = QHBoxLayout()
         bottom.setSpacing(8)
         self.input = QLineEdit()
         self.input.setObjectName("ChatInput")
-        self.input.setPlaceholderText("Întreabă ceva despre acest CV…")
         self.input.returnPressed.connect(self.send)
         bottom.addWidget(self.input, 1)
         self.send_button = QPushButton(" Trimite")
@@ -219,6 +220,7 @@ class ChatPage(QWidget):
         self.send_button.clicked.connect(lambda: self.send())
         bottom.addWidget(self.send_button)
         layout.addLayout(bottom)
+        self._show_scope()
 
     # -- stare ---------------------------------------------------------------- #
     def apply_theme(self, theme: str) -> None:
@@ -229,16 +231,59 @@ class ChatPage(QWidget):
         self.new_button.setIconSize(T.icon_size(16))
 
     def set_cv(self, path: str) -> None:
-        """Un CV nou a fost deschis: conversația începe de la zero."""
+        """Un CV nou a fost deschis: conversația despre CV începe de la zero.
+
+        O conversație începută despre toate CV-urile salvate nu este întreruptă.
+        """
         self.path = path
+        if self.scope == "database" and self.messages.count() > 1:
+            self._show_scope()  # „Acest CV” devine disponibil
+            if self.worker and self.worker.isRunning():
+                self.worker.submit("load", self.gen, path)
+            return
+        self.scope = "cv"
+        self._show_scope()
         self._clear()
         if self.worker and self.worker.isRunning():
             self.worker.submit("load", self.gen, path)
 
+    def set_scope(self, scope: str) -> None:
+        """Alege despre ce se discută: CV-ul deschis sau toate CV-urile din baza de date."""
+        if scope == self.scope or (scope == "cv" and not self.path):
+            self._show_scope()
+            return
+        self.scope = scope
+        self._show_scope()
+        self.new_conversation()
+
+    def _show_scope(self) -> None:
+        in_db = self.scope == "database"
+        self.scope_switch.select(self.scope)
+        cv_button = self.scope_switch.buttons["cv"]
+        cv_button.setEnabled(bool(self.path))
+        cv_button.setToolTip("" if self.path else "Deschide mai întâi un CV")
+        source = "caută în CV-urile salvate (pgvector)" if in_db else "răspunde din CV-ul deschis"
+        self.info.setText(f"{MODEL} (Ollama)  ·  {source}")
+        self.info.setToolTip("Model local; citește datele prin uneltele serverului MCP")
+        self.input.setPlaceholderText(
+            "Caută sau compară CV-urile salvate…" if in_db else "Întreabă ceva despre acest CV…"
+        )
+        while self.suggestion_row.count():
+            item = self.suggestion_row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        for text in DB_SUGGESTIONS if in_db else SUGGESTIONS:
+            button = QPushButton(text)
+            button.setObjectName("Suggest")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _checked=False, t=text: self.send(t))
+            self.suggestion_row.addWidget(button)
+        self.suggestion_row.addStretch(1)
+
     def new_conversation(self) -> None:
         self._clear()
         if self.worker and self.worker.isRunning():
-            self.worker.submit("reset", self.gen)
+            self.worker.submit("reset", self.gen, self.scope)
 
     def focus_input(self) -> None:
         QTimer.singleShot(0, self.input.setFocus)
@@ -268,7 +313,7 @@ class ChatPage(QWidget):
     # -- mesaje --------------------------------------------------------------- #
     def send(self, text: str | None = None) -> None:
         question = (text if isinstance(text, str) else self.input.text()).strip()
-        if not question or self.busy or not self.path:
+        if not question or self.busy or (self.scope == "cv" and not self.path):
             return
         self.input.clear()
         self.suggestions.hide()
@@ -283,11 +328,12 @@ class ChatPage(QWidget):
             self.worker.tool_used.connect(self._on_tool)
             self.worker.answered.connect(self._on_answered)
             self.worker.failed.connect(self._on_failed)
-            self.worker.submit("load", self.gen, self.path)
-            self.worker.submit("ask", self.gen, question)
+            if self.path:
+                self.worker.submit("load", self.gen, self.path)
+            self.worker.submit("ask", self.gen, question, self.scope)
             self.worker.start()
         else:
-            self.worker.submit("ask", self.gen, question)
+            self.worker.submit("ask", self.gen, question, self.scope)
 
     def _add(self, bubble: Bubble) -> None:
         row = QHBoxLayout()

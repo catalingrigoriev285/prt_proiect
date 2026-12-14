@@ -202,10 +202,13 @@ def test_list_cvs():
 
     at = datetime(2026, 12, 14, 10, 30, tzinfo=timezone.utc)
     db = FakeDB()
-    db.listed = [("/cv/ana.pdf", "Ana", "ana@example.com", 3, 12, 6, at), ("/cv/x.txt", "", None, None, None, 1, at)]
+    db.listed = [
+        ("/cv/ana.pdf", "Ana", "ana@example.com", 3, 12, 6, at, "Contabil"),
+        ("/cv/x.txt", "", None, None, None, 1, at, None),
+    ]
     assert S.list_cvs(db) == [
-        S.StoredCV("/cv/ana.pdf", "Ana", "ana@example.com", 3, 12, 6, at),
-        S.StoredCV("/cv/x.txt", "", "", 0, 0, 1, at),
+        S.StoredCV("/cv/ana.pdf", "Ana", "ana@example.com", 3, 12, 6, at, "Contabil"),
+        S.StoredCV("/cv/x.txt", "", "", 0, 0, 1, at, ""),
     ]
 
 
@@ -238,6 +241,74 @@ def test_to_text():
     first, second = text.splitlines()
     assert first == "1. Ana  [0.81]  ana.pdf"
     assert second.startswith("   rezumat: linia unu linia doi x") and second.endswith("…")
+
+
+def test_search_keeps_more_fragments_when_asked():
+    db = FakeDB()
+    db.nearest = [
+        ("/a.pdf", "Ana", "experiență", "Programator Python", 0.10),
+        ("/a.pdf", "Ana", "competențe", "Python, SQL", 0.20),
+        ("/a.pdf", "Ana", "rezumat", "Programator", 0.30),
+        ("/b.pdf", "Bogdan", "rezumat", "Contabil", 0.60),
+    ]
+    ana, bogdan = S.search("python", conn=db, llm=FakeLLM(), per_cv=2)
+    assert (ana.kind, ana.more) == ("experiență", [("competențe", "Python, SQL")])
+    assert bogdan.more == []
+
+
+# --------------------------------------------------------------------------- #
+# CV-urile salvate, după nume
+# --------------------------------------------------------------------------- #
+def stored(name: str, file: str) -> S.StoredCV:
+    return S.StoredCV(f"/cv/{file}", name, "", 0, 0, 1, None)
+
+
+PEOPLE = [
+    stored("John A. Smith", "cv_john_smith.html"),
+    stored("John W. Smith", "resume_02.pdf"),
+    stored("Ionescu Maria-Alexandra", "cv_europass.docx"),
+    stored("Ștefan Țurcanu", "stefan.pdf"),
+    stored("Ana", "ana.pdf"),
+    stored("Ana Maria Pop", "pop.pdf"),
+]
+
+
+@pytest.mark.parametrize("asked, file", [
+    ("maria ionescu", "cv_europass.docx"),      # altă ordine, fără majuscule, nume parțial
+    ("STEFAN TURCANU", "stefan.pdf"),           # fără diacritice
+    ("John W. Smith", "resume_02.pdf"),
+    ("resume_02.pdf", "resume_02.pdf"),         # numele fișierului
+    ("Ana", "ana.pdf"),                         # numele exact are întâietate față de „Ana Maria Pop”
+])
+def test_find_cvs(asked, file):
+    found, problems = S.find_cvs([asked], PEOPLE)
+    assert [Path(cv.source).name for cv in found] == [file] and problems == []
+
+
+def test_find_cvs_does_not_guess():
+    found, problems = S.find_cvs(["John Smith", "Vasile", " ", "maria ionescu", "Ionescu"], PEOPLE)
+    assert [cv.name for cv in found] == ["Ionescu Maria-Alexandra"]  # o singură dată, deși a fost cerut de două ori
+    assert len(problems) == 2
+    assert "several" in problems[0] and "John A. Smith (cv_john_smith.html)" in problems[0]
+    assert problems[1] == "No saved CV is named 'Vasile'."
+
+
+def test_load_result_rebuilds_the_data():
+    import json
+
+    result = parse_file(ANDREI)
+
+    class DB:
+        def execute(self, sql, params=()):
+            assert sql == S.SELECT_DATA
+            row = (json.loads(S.to_json(result.data)),) if params == ("/cv/andrei.txt",) else None
+            return SimpleNamespace(fetchone=lambda: row)
+
+    saved = S.load_result("/cv/andrei.txt", DB())
+    assert saved.data == result.data and saved.source == "/cv/andrei.txt"
+    # textul în care se caută cuvintele unei cerințe: valorile, fără numele câmpurilor din JSON
+    assert "Laravel" in saved.text and "skills" not in saved.text and "organisation" not in saved.text
+    assert S.load_result("/cv/altul.txt", DB()) is None
 
 
 # --------------------------------------------------------------------------- #

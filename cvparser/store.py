@@ -14,13 +14,13 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .chat import ChatError, _friendly
 from .export import to_json
-from .extractor import Result, parse_file
+from .extractor import CVData, Education, Experience, Language, Link, Result, fold, parse_file
 from .readers import ReaderError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,10 +44,12 @@ LIMIT %s
 LIST_CVS = """
 SELECT c.source, c.name, c.data->'emails'->>0,
        jsonb_array_length(c.data->'experience'), jsonb_array_length(c.data->'skills'),
-       (SELECT count(*) FROM cv_chunks k WHERE k.cv_id = c.id), c.indexed_at
+       (SELECT count(*) FROM cv_chunks k WHERE k.cv_id = c.id), c.indexed_at,
+       c.data->'experience'->0->>'title'
 FROM cvs c
 ORDER BY c.indexed_at DESC, c.id DESC
 """
+SELECT_DATA = "SELECT data FROM cvs WHERE source = %s"
 
 
 class StoreError(Exception):
@@ -61,6 +63,7 @@ class Hit:
     kind: str
     content: str
     score: float  # asemănarea cosinus: 1 = același sens, 0 = fără legătură
+    more: list[tuple[str, str]] = field(default_factory=list)  # următoarele fragmente potrivite: (fel, text)
 
 
 @dataclass
@@ -74,6 +77,7 @@ class StoredCV:
     skills: int
     chunks: int
     indexed_at: Any  # datetime cu fus orar
+    role: str = ""  # funcția din primul loc de muncă (de obicei cel curent)
 
 
 # --------------------------------------------------------------------------- #
@@ -251,12 +255,82 @@ def list_cvs(conn: Any = None) -> list[StoredCV]:
     finally:
         if own:
             conn.close()
-    return [StoredCV(source, name, email or "", jobs or 0, skills or 0, chunks, at)
-            for source, name, email, jobs, skills, chunks, at in rows]
+    return [StoredCV(source, name, email or "", jobs or 0, skills or 0, chunks, at, role or "")
+            for source, name, email, jobs, skills, chunks, at, role in rows]
 
 
-def search(query: str, limit: int = 5, conn: Any = None, llm: Any = None, model: str = EMBED_MODEL) -> list[Hit]:
-    """Cele mai potrivite CV-uri pentru ``query``, fiecare cu fragmentul lui cel mai apropiat."""
+def find_cvs(names: list[str], rows: list[StoredCV]) -> tuple[list[StoredCV], list[str]]:
+    """Caută în ``rows`` CV-urile numite. Întoarce CV-urile găsite și numele nerezolvate.
+
+    Un nume se potrivește dacă toate cuvintele lui apar în numele din CV sau în numele fișierului,
+    fără a ține cont de majuscule, diacritice și ordine („maria ionescu” găsește „Ionescu Maria-Alexandra”).
+    Un nume care se potrivește cu mai multe CV-uri nu este ghicit: apare la nerezolvate, cu variantele.
+    Mesajele sunt în engleză, fiindcă le citește modelul.
+    """
+    found: list[StoredCV] = []
+    problems: list[str] = []
+    for name in names:
+        words = fold(name).replace(",", " ").split()
+        if not words:
+            continue
+        matches = [cv for cv in rows if all(w in fold(f"{cv.name} {Path(cv.source).name}") for w in words)]
+        exact = [cv for cv in matches if fold(cv.name) == fold(name).strip()]
+        matches = exact or matches
+        if len(matches) == 1:
+            if matches[0] not in found:
+                found.append(matches[0])
+        elif matches:
+            options = ", ".join(f"{cv.name} ({Path(cv.source).name})" for cv in matches)
+            problems.append(f"'{name}' matches several saved CVs: {options}. Use the full name or the file name.")
+        else:
+            problems.append(f"No saved CV is named '{name}'.")
+    return found, problems
+
+
+def data_from_dict(data: dict) -> CVData:
+    """Reface ``CVData`` din JSON-ul salvat în coloana ``data``."""
+    data = dict(data)
+    nested = {"links": Link, "education": Education, "experience": Experience, "languages": Language}
+    for key, cls in nested.items():
+        data[key] = [cls(**item) for item in data.get(key, [])]
+    return CVData(**data)
+
+
+def _values(value: Any) -> list[str]:
+    """Toate textele dintr-o structură JSON, fără numele câmpurilor."""
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _values(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in _values(item)]
+    return [value] if isinstance(value, str) and value else []
+
+
+def load_result(source: str, conn: Any = None) -> Result | None:
+    """CV-ul salvat, ca ``Result``, fără a mai citi fișierul.
+
+    Textul este format din valorile extrase, câte una pe rând. Numele câmpurilor („skills”, „title”)
+    lipsesc, ca să nu fie găsite drept cuvinte ale CV-ului.
+    """
+    own = conn is None
+    conn = connect() if own else conn
+    try:
+        row = conn.execute(SELECT_DATA, (source,)).fetchone()
+    finally:
+        if own:
+            conn.close()
+    if row is None:
+        return None
+    data = data_from_dict(row[0])
+    return Result(source=source, text="\n".join(_values(row[0])), data=data, spans=[], sections=[])
+
+
+def search(
+    query: str, limit: int = 5, conn: Any = None, llm: Any = None, model: str = EMBED_MODEL, per_cv: int = 1
+) -> list[Hit]:
+    """Cele mai potrivite CV-uri pentru ``query``, fiecare cu fragmentul lui cel mai apropiat.
+
+    Cu ``per_cv`` mai mare de 1, următoarele fragmente potrivite ale aceluiași CV ajung în ``Hit.more``.
+    """
     vector = vector_literal(embed([query], llm, model)[0])
     own = conn is None
     conn = connect() if own else conn
@@ -269,6 +343,8 @@ def search(query: str, limit: int = 5, conn: Any = None, llm: Any = None, model:
     for source, name, kind, content, distance in rows:  # deja ordonate după distanță
         if source not in hits:
             hits[source] = Hit(source, name, kind, content, 1.0 - float(distance))
+        elif len(hits[source].more) < per_cv - 1:
+            hits[source].more.append((kind, content))
     return list(hits.values())[:limit]
 
 

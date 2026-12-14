@@ -14,10 +14,13 @@ pytest.importorskip("mcp")
 from mcp import Client  # noqa: E402
 
 from cvparser import mcp_server as S  # noqa: E402
-from cvparser.chat import ChatError, ChatSession  # noqa: E402
+from cvparser import parse_file, store  # noqa: E402
+from cvparser.chat import DB_TOOLS, ChatError, ChatSession  # noqa: E402
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 CV = str(SAMPLES / "cv_andrei_popescu.txt")
+ELENA = str(SAMPLES / "cv_elena_rusu.pdf")
+MARIA = str(SAMPLES / "cv_europass_maria_ionescu.docx")
 
 
 @pytest.fixture(autouse=True)
@@ -162,6 +165,7 @@ def test_server_lists_tools_over_mcp():
 
     assert asyncio.run(run()) == [
         "load_cv", "get_cv_overview", "get_cv_section", "search_cv_text", "get_cv_timeline", "get_cv_text",
+        "search_saved_cvs", "list_saved_cvs", "get_saved_cv", "compare_saved_cvs",
     ]
 
 
@@ -237,3 +241,216 @@ def test_load_cv_error_is_raised():
                     await session.ask("Ce studii are?")
 
     asyncio.run(run())
+
+
+# --------------------------------------------------------------------------- #
+# Uneltele bazei de date (fără Docker: funcțiile din store sunt înlocuite)
+# --------------------------------------------------------------------------- #
+class Closable:
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def saved(monkeypatch):
+    """O bază de date falsă cu trei CV-uri de exemplu. Întoarce lista căutărilor făcute."""
+    results = {path: parse_file(path) for path in (CV, ELENA, MARIA)}
+    rows = [
+        store.StoredCV(path, r.data.name, "", len(r.data.experience), len(r.data.skills), 1, None,
+                       r.data.experience[0].title)
+        for path, r in results.items()
+    ]
+    searches: list[tuple[str, int]] = []
+
+    def search(query, limit=5, conn=None, per_cv=1, **_kwargs):
+        searches.append((query, limit))
+        hits = [
+            store.Hit(ELENA, "Elena Rusu", "competențe", "Python, Pandas, SQL", 0.62, [("rezumat", "Analist de date")]),
+            store.Hit(MARIA, "Ionescu Maria-Alexandra", "competențe", "Python, Java, SQL", 0.53),
+            store.Hit(CV, "Andrei Popescu-Munteanu", "experiență", "Programator Backend", 0.48),
+        ]
+        return hits[:limit]
+
+    monkeypatch.setattr(store, "connect", Closable)
+    monkeypatch.setattr(store, "list_cvs", lambda conn=None: rows)
+    monkeypatch.setattr(store, "search", search)
+    monkeypatch.setattr(store, "load_result", lambda source, conn=None: results.get(source))
+    return searches
+
+
+def test_search_saved_cvs(saved):
+    out = S.search_saved_cvs("Python SQL", 2)
+    assert saved == [("Python SQL", 2)]
+    lines = out.split("\n")
+    assert lines[1] == "1. Elena Rusu (cv_elena_rusu.pdf), relevance 0.62"
+    assert lines[2].strip() == "query words written in this CV: python, sql"
+    assert [l.strip() for l in lines[3:5]] == ["- competențe: Python, Pandas, SQL", "- rezumat: Analist de date"]
+    assert "Andrei" not in out
+    assert S.search_saved_cvs("  ") == "Error: empty query."
+
+
+def test_search_saved_cvs_drops_what_does_not_match(saved, monkeypatch):
+    # „analist” apare doar în CV-ul Elenei; celelalte două sunt sub prag și nu conțin cuvântul
+    out = S.search_saved_cvs("analist")
+    assert out.startswith("1 saved CVs match 'analist'") and "1. Elena Rusu" in out
+    assert "Maria" not in out and out.endswith("The other 2 CVs checked do not match and are not shown.")
+    # fără cuvântul în CV, dar aproape ca sens de primul rezultat: rămâne (întrebare în altă limbă decât CV-ul)
+    assert "Maria" not in S.search_saved_cvs("vânzător")
+    monkeypatch.setattr(S, "SCORE_MARGIN", 0.10)
+    assert "2. Ionescu Maria-Alexandra" in S.search_saved_cvs("vânzător")
+    assert "none (similar in meaning only)" in S.search_saved_cvs("vânzător")
+    # doar o parte din cuvinte („python”, nu și „kafka”): rămâne cine este aproape de primul rezultat
+    assert S.search_saved_cvs("Python Kafka").startswith("3 saved CVs match")
+    monkeypatch.setattr(S, "SCORE_MARGIN", 0.05)
+    assert S.search_saved_cvs("Python Kafka").startswith("2 saved CVs match")
+    # nimic peste prag și niciun cuvânt găsit: unealta spune că nu se potrivește nimeni
+    monkeypatch.setattr(S, "MIN_SCORE", 0.70)
+    out = S.search_saved_cvs("vânzător")
+    assert out.startswith("No saved CV clearly matches 'vânzător'. The closest one is Elena Rusu")
+
+
+def test_search_saved_cvs_empty_database(saved, monkeypatch):
+    monkeypatch.setattr(store, "search", lambda *args, **kwargs: [])
+    assert S.search_saved_cvs("Python") == S.NO_SAVED
+
+
+def test_list_saved_cvs(saved):
+    out = S.list_saved_cvs().split("\n")
+    assert out[0] == "3 saved CVs:"
+    assert "- Elena Rusu (cv_elena_rusu.pdf): Analist de date" in out
+
+
+def test_get_saved_cv(saved):
+    out = S.get_saved_cv("maria ionescu")
+    assert out.startswith("File: cv_europass_maria_ionescu.docx\nContact: maria.ionescu@example.com")
+    assert "Candidate: Ionescu Maria-Alexandra" in out and "Total work experience:" in out
+    assert "Selenium" in out
+    missing = S.get_saved_cv("Vasile")
+    assert missing.startswith("Error: No saved CV is named 'Vasile'.") and "list_saved_cvs" in missing
+
+
+@pytest.mark.parametrize("names", ["Andrei Popescu, Elena Rusu", "Andrei Popescu și Elena Rusu", "andrei popescu vs elena rusu"])
+def test_compare_saved_cvs(saved, names):
+    out = S.compare_saved_cvs(names, "analist de date SQL")
+    assert saved == []  # numele au fost recunoscute: nu este nevoie de căutare
+    andrei, elena = out.split("\n\n")
+    assert andrei.startswith("Candidate: Andrei Popescu-Munteanu") and elena.startswith("Candidate: Elena Rusu")
+    assert "Requirement keywords found in the CV (3 of 3): analist, date, sql" in elena
+    assert "Better than the other candidates at:" in andrei and "Weaker than the other candidates at:" in andrei
+    assert len(out) <= S.COMPARE_BUDGET + 2
+
+
+def test_compare_without_names_uses_the_search(saved):
+    out = S.compare_saved_cvs("", "programator Python")
+    assert saved == [("programator Python", 3)]
+    assert out.startswith("Compared the saved CVs that best match 'programator Python'.")
+    assert out.count("Candidate: ") == 3
+
+
+def test_compare_needs_two_people(saved):
+    out = S.compare_saved_cvs("Elena Rusu, Vasile")
+    assert out.startswith("Error: No saved CV is named 'Vasile'. A comparison needs at least 2 people.")
+    # un singur nume recunoscut, dar cu cerință: ceilalți vin din căutare, iar numele necunoscut este semnalat
+    out = S.compare_saved_cvs("Elena Rusu, Vasile", "Python")
+    assert "No saved CV is named 'Vasile'." in out and out.count("Candidate: ") == 3
+
+
+def test_database_errors_reach_the_model_as_text(monkeypatch):
+    def stopped(*_args, **_kwargs):
+        raise store.StoreError("Nu mă pot conecta la baza de date.")
+
+    monkeypatch.setattr(store, "connect", stopped)
+    monkeypatch.setattr(store, "list_cvs", stopped)
+    for call in (S.list_saved_cvs, lambda: S.search_saved_cvs("x"), lambda: S.get_saved_cv("x"),
+                 lambda: S.compare_saved_cvs("a, b")):
+        assert call() == "Error: Nu mă pot conecta la baza de date."
+
+
+# --------------------------------------------------------------------------- #
+# Chatul despre baza de date
+# --------------------------------------------------------------------------- #
+def db_chat(llm: FakeLLM, question: str):
+    async def run():
+        tools = []
+        async with Client(S.mcp) as client:
+            async with ChatSession(llm=llm, mcp_client=client) as session:
+                await session.set_scope("database")
+                answer = await session.ask(question, on_tool=tools.append)
+                return session, answer, tools
+
+    return asyncio.run(run())
+
+
+def test_database_scope_has_its_own_tools_and_prompt(saved):
+    llm = FakeLLM(("search_saved_cvs", {"query": "Python"}), "Elena Rusu.")
+    session, answer, tools = db_chat(llm, "Cine știe Python?")
+    assert answer == "Elena Rusu." and tools == ["search_saved_cvs(Python)"]
+    # lista CV-urilor este în instrucțiuni, nu printre unelte
+    assert {t["function"]["name"] for t in llm.requests[0]["tools"]} == DB_TOOLS - {"list_saved_cvs"}
+    system = session.messages[0]["content"]
+    assert system.startswith("You answer questions about a database") and "Elena Rusu (cv_elena_rusu.pdf)" in system
+    found = llm.requests[1]["messages"][-1]
+    assert found["role"] == "tool" and "1. Elena Rusu" in found["content"]
+    assert 'question "Cine știe Python?"' in found["content"]
+
+
+@pytest.mark.parametrize("choice, call", [
+    ({"tool": "search_saved_cvs", "query": "Python", "names": "", "criteria": ""}, "search_saved_cvs(Python)"),
+    ({"tool": "compare_saved_cvs", "query": "", "names": "Elena Rusu, Andrei Popescu", "criteria": "analist"},
+     "compare_saved_cvs(Elena Rusu, Andrei Popescu, analist)"),
+    ({"tool": "get_saved_cv", "query": "", "names": "Elena Rusu", "criteria": ""}, "get_saved_cv(Elena Rusu)"),
+])
+def test_database_router(saved, choice, call):
+    llm = FakeLLM("Nu știu.", json.dumps(choice), "Răspuns.")
+    _, answer, tools = db_chat(llm, "?")
+    assert (answer, tools) == ("Răspuns.", [call])
+    assert llm.requests[1]["format"]["properties"]["tool"]["enum"][0] == "search_saved_cvs"
+
+
+def test_database_router_none_answers_from_the_list(saved):
+    llm = FakeLLM("Sunt 3 CV-uri.", '{"tool": "none", "query": "", "names": "", "criteria": ""}')
+    _, answer, tools = db_chat(llm, "Câte CV-uri sunt salvate?")
+    assert (answer, tools) == ("Sunt 3 CV-uri.", [])
+
+
+def test_database_tools_are_hidden_in_cv_scope(saved):
+    llm = FakeLLM(("search_saved_cvs", {"query": "Python"}), "Gata.")
+    session, _, _, _ = chat(llm, "Cine știe Python?")
+    errors = [m["content"] for m in session.messages if m["role"] == "tool"]
+    assert len(errors) == 1 and errors[0].startswith("Error: there is no tool")
+    assert saved == []
+
+
+def test_scope_switch_starts_a_new_conversation(saved):
+    async def run():
+        async with Client(S.mcp) as client:
+            async with ChatSession(llm=FakeLLM(("get_cv_overview", {}), "Andrei."), mcp_client=client) as session:
+                await session.load_cv(CV)
+                await session.ask("Cine este?")
+                await session.set_scope("database")
+                in_db = [m["role"] for m in session.messages], session.messages[0]["content"]
+                await session.load_cv(ELENA)  # un CV deschis între timp nu întrerupe conversația despre baza de date
+                kept = session.messages[0]["content"] == in_db[1]
+                await session.set_scope("cv")
+                return in_db, kept, session.messages[0]["content"], [t["function"]["name"] for t in session.tools]
+
+    (roles, db_system), kept, cv_system, tools = asyncio.run(run())
+    assert roles == ["system"] and "Saved CVs:" in db_system and kept
+    assert cv_system.startswith("You answer questions about one person's CV") and "Elena Rusu" in cv_system
+    assert not DB_TOOLS & set(tools)
+
+
+def test_stopped_database_is_reported_when_choosing_the_scope(monkeypatch):
+    def stopped(*_args, **_kwargs):
+        raise store.StoreError("Nu mă pot conecta la baza de date. Porniți-o cu: docker compose up -d")
+
+    monkeypatch.setattr(store, "list_cvs", stopped)
+
+    async def run():
+        async with Client(S.mcp) as client:
+            async with ChatSession(llm=FakeLLM(), mcp_client=client) as session:
+                with pytest.raises(ChatError, match="docker compose up -d"):
+                    await session.set_scope("database")
+                return session.scope
+
+    assert asyncio.run(run()) == "cv"

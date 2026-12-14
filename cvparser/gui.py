@@ -1046,11 +1046,11 @@ class MainWindow(QMainWindow):
         elif key == "library":  # lista vine din baza de date, nu din CV-ul deschis
             self.stack.setCurrentWidget(self.library_page)
             self.library_page.refresh()
-        elif not self.result:
-            self.stack.setCurrentWidget(self.empty_page)
-        elif key == "chat":
+        elif key == "chat":  # fără un CV deschis, chatul caută în CV-urile salvate
             self.stack.setCurrentWidget(self.chat_page)
             self.chat_page.focus_input()
+        elif not self.result:
+            self.stack.setCurrentWidget(self.empty_page)
         elif key == "timeline":
             self.stack.setCurrentWidget(self.timeline_page)
         elif key == "pipeline":

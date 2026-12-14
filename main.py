@@ -10,6 +10,7 @@ Fără argumente pornește interfața grafică. Cu ``--cli`` afișează rezultat
     python main.py --cli CV.pdf --markdown -o rezultat.md
     python main.py --cli CV.pdf --timeline      # cronologia: experiență totală, pauze, suprapuneri
     python main.py --cli CV.pdf --chat          # întrebări despre CV, cu modelul local Ollama
+    python main.py --chat                       # întrebări despre toate CV-urile din baza de date
     python main.py --compare CV1.pdf CV2.docx   # compară mai multe CV-uri, cu verdictul modelului local
     python main.py --compare CV1.pdf CV2.docx --criteria "Programator Python"
     python main.py --index CV1.pdf CV2.docx     # salvează CV-urile în baza de date (Postgres + pgvector)
@@ -36,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--patterns", action="store_true", help="(cu --cli) afișează numărul de potriviri pe expresie")
     parser.add_argument("--timeline", action="store_true", help="(cu --cli) adaugă cronologia: experiență totală, pauze, suprapuneri")
     parser.add_argument("-o", "--output", help="(cu --cli) scrie rezultatul în fișier")
-    parser.add_argument("--chat", action="store_true", help="(cu --cli) chat despre CV, cu modelul local Ollama")
+    parser.add_argument("--chat", action="store_true", help="chat cu modelul local Ollama: cu --cli despre un CV, fără --cli despre CV-urile din baza de date")
     parser.add_argument("--compare", nargs="+", metavar="FIȘIER",
                         help="compară mai multe CV-uri: statistici și verdictul modelului local Ollama")
     parser.add_argument("--criteria", default="", metavar="TEXT",
@@ -82,8 +83,18 @@ def main(argv: list[str] | None = None) -> int:
         return run_search_cli(args.search, args.limit or 5)
 
     if not args.cli:
-        if args.json or args.markdown or args.patterns or args.timeline or args.output or args.chat:
-            parser.error("--json, --markdown, --patterns, --timeline, --chat și -o se folosesc împreună cu --cli")
+        if args.json or args.markdown or args.patterns or args.timeline or args.output:
+            parser.error("--json, --markdown, --patterns, --timeline și -o se folosesc împreună cu --cli")
+        if args.chat:  # fără un CV anume: chat despre toate CV-urile salvate în baza de date
+            import asyncio
+
+            from cvparser.chat import run_cli
+
+            if args.file:
+                parser.error("pentru chat despre un singur CV folosiți --cli FIȘIER --chat")
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(encoding="utf-8")
+            return asyncio.run(run_cli())
         from cvparser.gui import run
 
         return run(args.file)
