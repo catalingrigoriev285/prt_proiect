@@ -310,6 +310,15 @@ Cum funcționează:
 
 Baza de date ascultă doar pe acest calculator, pe portul 5433 (nu 5432, ca să nu se bată cu un Postgres instalat local); portul și parola se schimbă în `.env`. `docker compose down` o oprește și păstrează datele, `docker compose down -v` le șterge. Alt model de vectori se alege cu `CVPARSER_EMBED_MODEL`, dar trebuie să dea tot 1024 de numere.
 
+### Vizualizarea vectorilor
+
+Notebook-ul [notebooks/vizualizare_pgvector.ipynb](notebooks/vizualizare_pgvector.ipynb) arată ce este în baza de date: harta fragmentelor (vectorii aduși la două dimensiuni, cu zonele dense și cu o întrebare legată de fragmentele cele mai apropiate), un heatmap cu asemănarea dintre CV-uri, unul cu scorul fiecărui CV pentru câteva întrebări și cele 1024 de numere ale câtorva vectori. Este salvat cu rezultatele rulării pe CV-urile de exemplu, deci graficele se văd și fără a-l rula.
+
+```powershell
+pip install -r notebooks/requirements.txt
+jupyter notebook notebooks/vizualizare_pgvector.ipynb
+```
+
 ## Teste
 
 ```powershell
@@ -352,6 +361,7 @@ cvparser/
   theme.py              culori, foaie de stil, pictograme
 docker-compose.yml      Postgres cu pgvector
 db/init/                schema bazei de date (rulează la prima pornire)
+notebooks/              vizualizarea vectorilor din pgvector (Jupyter)
 samples/                CV-uri de exemplu
 tests/                  teste pytest
 ```
